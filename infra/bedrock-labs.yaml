@@ -1,0 +1,1408 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AI Workboard Bedrock console lab: a Lambda behind an API Gateway HTTP API (Cognito sign-in required) that
+  hands a signed-in learner a one-time AWS Console link as a restricted LearnerLab IAM role for about one hour,
+  with a DynamoDB usage log, an auditor role, alerts and a budget. No IAM users, no per-learner cost, no model
+  invocation logging. Deploy in ap-southeast-2 with CAPABILITY_NAMED_IAM. See infra/README.md.
+
+# WHY: the Organization's SCPs allow most services only in Sydney and the role policy is written for it.
+# Refuse any other Region up front.
+Rules:
+  RegionCheck:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', 'ap-southeast-2']
+        AssertDescription: This stack only works in ap-southeast-2 (Sydney). Use --region ap-southeast-2.
+
+Parameters:
+  UserPoolId:
+    Type: String
+    Description: Cognito user pool ID from the ai-workboard-auth stack, for example ap-southeast-2_AbCdEfGhI.
+    AllowedPattern: '^ap-southeast-2_[A-Za-z0-9]+$'
+    ConstraintDescription: Must look like ap-southeast-2_ followed by letters and digits.
+  UserPoolClientId:
+    Type: String
+    Description: The ClientId output of the ai-workboard-auth stack. The API only accepts ID tokens issued to this client.
+    AllowedPattern: '^[a-z0-9]{20,64}$'
+    ConstraintDescription: Lowercase letters and digits only.
+  SiteUrl:
+    Type: String
+    Description: The live site, with a trailing slash, for example https://d2bc5nqm701msc.cloudfront.net/. Also the Issuer of console links.
+    AllowedPattern: '^https://.+/$'
+    ConstraintDescription: Must start with https:// and end with a slash.
+  DevUrl:
+    Type: String
+    Default: http://localhost:5173/
+    Description: Local development address, with a trailing slash. Allowed to call the API from the browser.
+    AllowedPattern: '^http://localhost:[0-9]+/$'
+    ConstraintDescription: Must look like http://localhost:5173/
+  ExtraSiteUrl:
+    Type: String
+    Default: ''
+    Description: Optional second live address, with a trailing slash (for example while moving from one host to another).
+    AllowedPattern: '^(https://.+/)?$'
+    ConstraintDescription: Empty, or start with https:// and end with a slash.
+  AlertEmail:
+    Type: String
+    Description: Address that receives alerts and budget mail. SNS sends a confirmation mail that must be accepted once.
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    ConstraintDescription: Must be an email address.
+  AuditorPrincipalArn:
+    Type: String
+    Description: The IAM user or role allowed to assume the read-only auditor role.
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:(user|role)/[A-Za-z0-9+=,.@_/-]+$'
+    ConstraintDescription: Must be the ARN of one IAM user or role.
+  LambdaCodeBucket:
+    Type: String
+    Description: Private S3 bucket in ap-southeast-2 that holds the Lambda zip. Not the website bucket.
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+    ConstraintDescription: Must be a valid S3 bucket name.
+  LambdaCodeKey:
+    Type: String
+    Description: Object key of backend/lab-session/dist/lab-session.zip inside that bucket.
+    AllowedPattern: '^[A-Za-z0-9._/-]+\.zip$'
+    ConstraintDescription: Must be an object key ending in .zip, without spaces.
+  MonthlyBudgetUsd:
+    Type: Number
+    Description: Monthly cost budget for the whole account in US dollars. Alerts at 50, 80 and 100 percent actual and 100 percent forecast.
+    MinValue: 1
+  ModelSet:
+    Type: String
+    Default: nova
+    AllowedValues: [nova, nova-haiku]
+    Description: nova = Amazon Nova Micro, Lite and Pro. nova-haiku adds Claude Haiku 5.5, which needs the Organization policy and Anthropic setup first (see infra/README.md).
+  LabsEnabled:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Kill switch. false makes the API refuse every request before any AWS call.
+  MaxNewSessionsPerDay:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 20
+    Description: New lab sessions one learner may start per UTC day. 0 means no per-learner limit (the global limit still applies).
+  GlobalMaxSessionsPerDay:
+    Type: Number
+    Default: 150
+    MinValue: 1
+    MaxValue: 5000
+    Description: New lab sessions all learners together may start per UTC day. This is the real ceiling.
+  MaxMintsPerSession:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    MaxValue: 50
+    Description: Console links one session may issue (the first link plus replacements).
+  MinSecondsBetweenMints:
+    Type: Number
+    Default: 10
+    MinValue: 0
+    MaxValue: 600
+    Description: Minimum gap in seconds between two links of the same session.
+  RequireEmailVerified:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Refuse learners whose email is not verified.
+  RequiredLearnerGroup:
+    Type: String
+    Default: lab-learners
+    AllowedPattern: '^[A-Za-z0-9_+=,.@-]{0,128}$'
+    ConstraintDescription: Use a Cognito group name, or leave empty to allow every signed-in user.
+    Description: Cognito group a learner must be in. Open sign-up cannot grant it. Empty turns the check off.
+  ConsoleDestination:
+    Type: String
+    Default: 'https://ap-southeast-2.console.aws.amazon.com/bedrock/home?region=ap-southeast-2#/'
+    AllowedPattern: '^https://[a-z0-9-]+\.console\.aws\.amazon\.com/.*$'
+    ConstraintDescription: Must be an https address on a console.aws.amazon.com host.
+    Description: Page of the AWS Console the one-time link opens. Never chosen by the learner.
+  FederationMethod:
+    Type: String
+    Default: POST
+    AllowedValues: [POST, GET]
+    Description: How the Lambda calls the AWS sign-in endpoint. POST first; GET is the documented fallback.
+  AlertEventSources:
+    Type: String
+    Default: 'bedrock.amazonaws.com,iam.amazonaws.com,sts.amazonaws.com,s3.amazonaws.com,kms.amazonaws.com,ec2.amazonaws.com,lambda.amazonaws.com,dynamodb.amazonaws.com,cloudformation.amazonaws.com,organizations.amazonaws.com,secretsmanager.amazonaws.com,ssm.amazonaws.com'
+    AllowedPattern: '^[a-z0-9-]+\.amazonaws\.com(,[a-z0-9-]+\.amazonaws\.com)*$'
+    ConstraintDescription: Comma-separated service event sources such as bedrock.amazonaws.com, no spaces.
+    Description: Services whose AccessDenied calls from the LearnerLab role send an email (the console makes many others on page load).
+  CreateTrail:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Create a CloudTrail trail and a private log bucket. Leave false if the Organization already has a trail.
+  CreateBudget:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Create the monthly budget. Switch off if the Organization blocks Budgets.
+  LambdaReservedConcurrency:
+    Type: Number
+    Default: -1
+    MinValue: -1
+    Description: Reserved concurrency for the Lambda. -1 leaves it unreserved (a new account may have no spare concurrency).
+  LogRetentionDays:
+    Type: Number
+    Default: 90
+    AllowedValues: [7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731]
+    Description: Days to keep the Lambda and API access logs.
+
+Conditions:
+  HasExtraSiteUrl: !Not [!Equals [!Ref ExtraSiteUrl, '']]
+  HasHaiku: !Equals [!Ref ModelSet, 'nova-haiku']
+  HasReservedConcurrency: !Not [!Equals [!Ref LambdaReservedConcurrency, '-1']]
+  HasBudget: !Equals [!Ref CreateBudget, 'true']
+  HasTrail: !Equals [!Ref CreateTrail, 'true']
+
+Resources:
+  # ---------------------------------------------------------------- data
+  # Usage log, counters, live session, replay keys. Never credentials, links, tokens, emails, names or prompts.
+  # Retained if the stack is deleted.
+  UsageTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub '${AWS::StackName}-usage'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  SessionFnLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-lab-session'
+      RetentionInDays: !Ref LogRetentionDays
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/${AWS::StackName}-lab-api'
+      RetentionInDays: !Ref LogRetentionDays
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # ---------------------------------------------------------------- roles
+  # The Lambda's role. Fixed name (the trust policy names it); created first.
+  SessionFnRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ai-workboard-lab-session-fn
+      Description: Execution role of the lab-session Lambda. May only start LearnerLab sessions and use its own table and logs.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: lab-session-fn
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: StartLearnerLabSessionsOnly
+                Effect: Allow
+                Action:
+                  - sts:AssumeRole
+                  - sts:TagSession
+                  - sts:SetSourceIdentity
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-learner'
+              # TransactWriteItems is authorised by the item-level actions below.
+              - Sid: UsageTableOnly
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !GetAtt UsageTable.Arn
+              - Sid: OwnLogsOnly
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt SessionFnLogGroup.Arn
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # The ONE Lambda execution role learners may use in the Bedrock-from-Lambda lab. Learners get no IAM write: they
+  # pick this role ("Use an existing role") and the learner policy lets them pass only this role, only to Lambda.
+  # Locked down: log writes for bedrock-demo-* functions and invoking the three Nova models, nothing else.
+  # Not parameterised by ModelSet on purpose: Haiku is never reachable from a lab Lambda.
+  LabLambdaExecRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ai-workboard-lab-lambda-exec
+      Description: Execution role for learner Lambda functions named bedrock-demo-*. May write its own logs and invoke Amazon Nova Micro, Lite and Pro only.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref 'AWS::AccountId'
+      Policies:
+        - PolicyName: lab-lambda-exec
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteOwnLogsOnly
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-*'
+                  - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-*:*'
+              - Sid: InvokeNovaOnly
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-micro-v1:0
+                  - arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-lite-v1:0
+                  - arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-pro-v1:0
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # The Lambda lab (episode 5) permissions of the learner role. Policy: infra/policies/learner-lab-lambda-policy.json.
+  # A separate managed policy because the inline learner policy would exceed IAM's 10,240 character limit with
+  # ModelSet=nova-haiku. It is attached to LearnerLabRole through ManagedPolicyArns. The inline DenyEverythingElse
+  # (a NotAction deny) lists every action allowed here, so it does not block them. The two guard denies that do not
+  # depend on Lambda (DenyIamWrite, DenyPassRoleOtherThanLabExec) stay in the inline policy.
+  LearnerLambdaPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: ai-workboard-lab-learner-lambda
+      Description: Lambda lab permissions of the Bedrock lab learner role. Only bedrock-demo-* functions, one passable role, no IAM write.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # ---- Lambda lab (episode 5): call Bedrock from a Lambda. No IAM write: learners only pick the one
+          # pre-made execution role (LabLambdaExecRole) and may pass only that role to Lambda.
+          - Sid: LambdaConsoleRead
+            Effect: Allow
+            Action: [lambda:ListFunctions, lambda:GetAccountSettings]
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'aws:RequestedRegion': ap-southeast-2
+          - Sid: LambdaCreateTagged
+            Effect: Allow
+            Action: [lambda:CreateFunction, lambda:TagResource]
+            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-*'
+            Condition:
+              StringEquals:
+                'aws:RequestedRegion': ap-southeast-2
+                'aws:RequestTag/lab': bedrock-lab
+              'ForAllValues:StringEquals':
+                'aws:TagKeys': [lab]
+          - Sid: LambdaUseTagged
+            Effect: Allow
+            Action: [lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:GetFunctionCodeSigningConfig,
+              lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration, lambda:InvokeFunction,
+              lambda:DeleteFunction, lambda:ListTags, lambda:GetPolicy]
+            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-*'
+            Condition:
+              StringEquals:
+                'aws:RequestedRegion': ap-southeast-2
+                'aws:ResourceTag/lab': bedrock-lab
+          # IAM is global, so no Region condition on the three IAM statements below.
+          - Sid: PassLabLambdaRole
+            Effect: Allow
+            Action: iam:PassRole
+            Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-lambda-exec'
+            Condition:
+              StringEquals:
+                'iam:PassedToService': lambda.amazonaws.com
+          - Sid: ReadLabLambdaRole
+            Effect: Allow
+            Action: [iam:GetRole, iam:ListRolePolicies, iam:GetRolePolicy, iam:ListAttachedRolePolicies]
+            Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-lambda-exec'
+          # The Lambda console role picker needs this. It lists role names account-wide (names only).
+          - Sid: ListRolesForPicker
+            Effect: Allow
+            Action: iam:ListRoles
+            Resource: '*'
+          - Sid: LogsDescribeGroups
+            Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'aws:RequestedRegion': ap-southeast-2
+          - Sid: LogsLabFunctions
+            Effect: Allow
+            Action: [logs:DescribeLogStreams, logs:GetLogEvents, logs:FilterLogEvents, logs:DeleteLogGroup]
+            Resource:
+              - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-*'
+              - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-*:*'
+            Condition:
+              StringEquals:
+                'aws:RequestedRegion': ap-southeast-2
+          - Sid: MetricsRead
+            Effect: Allow
+            Action: [cloudwatch:GetMetricData, cloudwatch:GetMetricStatistics, cloudwatch:ListMetrics]
+            Resource: '*'
+            Condition:
+              StringEquals:
+                'aws:RequestedRegion': ap-southeast-2
+          # Lambda functions: no VPC and no layers. Two statements because the two Null checks must each deny on
+          # their own (conditions inside one statement are ANDed, not ORed).
+          - Sid: DenyLambdaVpc
+            Effect: Deny
+            Action: [lambda:CreateFunction, lambda:UpdateFunctionConfiguration]
+            Resource: '*'
+            Condition:
+              'Null': {'lambda:VpcIds': 'false'}
+          - Sid: DenyLambdaLayers
+            Effect: Deny
+            Action: [lambda:CreateFunction, lambda:UpdateFunctionConfiguration]
+            Resource: '*'
+            Condition:
+              'Null': {'lambda:Layer': 'false'}
+          # A function that already carries a lab tag with another value (an admin one) cannot be retagged. Same idea as
+          # DenyRetagForeignGuardrail. Create-time tags carry no existing tag, so they are unaffected.
+          - Sid: DenyRetagForeignLambda
+            Effect: Deny
+            Action: lambda:TagResource
+            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-*'
+            Condition:
+              'Null': {'aws:ResourceTag/lab': 'false'}
+              StringNotEquals: {'aws:ResourceTag/lab': bedrock-lab}
+          # Learners never remove tags: removing the lab tag from their own function would lock them out of it.
+          - Sid: DenyLambdaUntag
+            Effect: Deny
+            Action: lambda:UntagResource
+            Resource: '*'
+
+  # The role learners use in the Console. Policy: infra/policies/learner-lab-role-policy.json (ModelSet switches Haiku).
+  LearnerLabRole:
+    Type: AWS::IAM::Role
+    DependsOn: SessionFnRole
+    Properties:
+      RoleName: ai-workboard-lab-learner
+      ManagedPolicyArns:
+        - !Ref LearnerLambdaPolicy
+      Description: Temporary console role for Bedrock labs. Playground and API only, Sydney only.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: LabSessionFunctionAssume
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-session-fn'
+            Action: sts:AssumeRole
+            Condition:
+              StringLike:
+                'sts:RoleSessionName': 'lab-*'
+          # SetSourceIdentity is checked on its own: AWS does not supply the session name for it, so a statement
+          # that mixes both conditions never matches and the call fails with AccessDenied (seen on 2026-11-03).
+          - Sid: LabSessionFunctionSourceIdentity
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-session-fn'
+            Action: sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                'sts:SourceIdentity': ai-workboard-bedrock-lab
+          - Sid: LabSessionFunctionTags
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-session-fn'
+            Action: sts:TagSession
+            Condition:
+              StringEquals:
+                'aws:RequestTag/lab': bedrock-lab
+              StringLike:
+                'aws:RequestTag/learner': '????????????????????????????????'
+              'ForAllValues:StringEquals':
+                'aws:TagKeys': [lab, learner]
+              'Null':
+                'aws:RequestTag/learner': 'false'
+                'aws:RequestTag/lab': 'false'
+      Policies:
+        - PolicyName: bedrock-lab-learner
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ConsoleReadCatalog
+                Effect: Allow
+                Action: [bedrock:ListFoundationModels, bedrock:GetFoundationModel, bedrock:GetFoundationModelAvailability,
+                  bedrock:ListInferenceProfiles, bedrock:GetInferenceProfile, bedrock:ListGuardrails,
+                  bedrock:ListFoundationModelAgreementOffers, bedrock:GetUseCaseForModelAccess,
+                  bedrock:ListProvisionedModelThroughputs, bedrock:ListCustomModels, bedrock:ListImportedModels,
+                  bedrock:ListMarketplaceModelEndpoints, bedrock:ListPromptRouters]
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': ap-southeast-2
+              - Sid: ConsoleReadSageMakerHub
+                Effect: Allow
+                Action: sagemaker:ListHubContents
+                Resource: 'arn:aws:sagemaker:*:aws:hub/SageMakerPublicHub'
+              - Sid: InvokeNovaOnDemand
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource: [arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-micro-v1:0,
+                  arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-lite-v1:0,
+                  arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-pro-v1:0]
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': ap-southeast-2
+              - !If
+                - HasHaiku
+                - Sid: InvokeHaikuProfiles
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource:
+                    - !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/au.anthropic.claude-haiku-5-5'
+                    - !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5'
+                  Condition:
+                    StringEquals:
+                      'aws:RequestedRegion': ap-southeast-2
+                - !Ref 'AWS::NoValue'
+              - !If
+                - HasHaiku
+                - Sid: InvokeHaikuAuBacking
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: [arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-haiku-5-5,
+                    arn:aws:bedrock:ap-southeast-4::foundation-model/anthropic.claude-haiku-5-5]
+                  Condition:
+                    StringEquals:
+                      'bedrock:InferenceProfileArn': !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/au.anthropic.claude-haiku-5-5'
+                - !Ref 'AWS::NoValue'
+              - !If
+                - HasHaiku
+                - Sid: InvokeHaikuGlobalBackingHome
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-haiku-5-5
+                  Condition:
+                    StringEquals:
+                      'bedrock:InferenceProfileArn': !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5'
+                      'aws:RequestedRegion': ap-southeast-2
+                - !Ref 'AWS::NoValue'
+              - !If
+                - HasHaiku
+                - Sid: InvokeHaikuGlobalBackingAnyRegion
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-5-5
+                  Condition:
+                    StringEquals:
+                      'bedrock:InferenceProfileArn': !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5'
+                      'aws:RequestedRegion': unspecified
+                - !Ref 'AWS::NoValue'
+              - Sid: GuardrailCreateTagged
+                Effect: Allow
+                Action: bedrock:CreateGuardrail
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': ap-southeast-2
+                    'aws:RequestTag/lab': bedrock-lab
+                  'ForAllValues:StringEquals':
+                    'aws:TagKeys': [lab]
+              - Sid: GuardrailTagOnCreate
+                Effect: Allow
+                Action: bedrock:TagResource
+                Resource: !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail/*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': ap-southeast-2
+                    'aws:RequestTag/lab': bedrock-lab
+                  'ForAllValues:StringEquals':
+                    'aws:TagKeys': [lab]
+              - Sid: GuardrailUseTagged
+                Effect: Allow
+                Action: [bedrock:GetGuardrail, bedrock:UpdateGuardrail, bedrock:DeleteGuardrail,
+                  bedrock:CreateGuardrailVersion, bedrock:ApplyGuardrail, bedrock:ListTagsForResource]
+                Resource: !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail/*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': ap-southeast-2
+                    'aws:ResourceTag/lab': bedrock-lab
+              - Sid: MarketplaceViewOnly
+                Effect: Allow
+                Action: aws-marketplace:ViewSubscriptions
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:CalledViaLast': bedrock.amazonaws.com
+              - Sid: DenyOutsideSydney
+                Effect: Deny
+                Action: ['bedrock:*', 'sagemaker:*']
+                Resource: '*'
+                Condition:
+                  StringNotEquals:
+                    'aws:RequestedRegion': [ap-southeast-2, unspecified]
+                  'Null':
+                    'bedrock:InferenceProfileArn': 'true'
+              - Sid: DenyBedrockOffLimits
+                Effect: Deny
+                Action: ['bedrock:*Agent*', 'bedrock:*KnowledgeBase*', 'bedrock:*DataSource*', 'bedrock:*Flow*',
+                  'bedrock:Retrieve*', bedrock:CreateProvisionedModelThroughput,
+                  bedrock:UpdateProvisionedModelThroughput, bedrock:DeleteProvisionedModelThroughput,
+                  bedrock:CreateModelCustomizationJob, bedrock:StopModelCustomizationJob, bedrock:CreateModelImportJob,
+                  bedrock:CreateImportedModel, bedrock:CreateModelCopyJob, bedrock:CreateModelInvocationJob,
+                  bedrock:CreateEvaluationJob, bedrock:CreateInferenceProfile, bedrock:DeleteInferenceProfile,
+                  bedrock:PutModelInvocationLoggingConfiguration, bedrock:DeleteModelInvocationLoggingConfiguration,
+                  'bedrock:*MarketplaceModelEndpoint', bedrock:CreateFoundationModelAgreement,
+                  bedrock:DeleteFoundationModelAgreement, bedrock:PutUseCaseForModelAccess,
+                  bedrock:PutEnforcedGuardrailConfiguration, bedrock:StartAsyncInvoke,
+                  bedrock:InvokeModelWithBidirectionalStream, bedrock:CallWithBearerToken, bedrock:UntagResource,
+                  aws-marketplace:Subscribe, aws-marketplace:Unsubscribe]
+                Resource: '*'
+              - Sid: DenyRetagForeignGuardrail
+                Effect: Deny
+                Action: bedrock:TagResource
+                Resource: !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail/*'
+                Condition:
+                  'Null': {'aws:ResourceTag/lab': 'false'}
+                  StringNotEquals: {'aws:ResourceTag/lab': bedrock-lab}
+              - Sid: DenyInvokeNotOnList
+                Effect: Deny
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                NotResource:
+                  - arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-micro-v1:0
+                  - arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-lite-v1:0
+                  - arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-pro-v1:0
+                  - !If [HasHaiku, !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/au.anthropic.claude-haiku-5-5', !Ref 'AWS::NoValue']
+                  - !If [HasHaiku, !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5', !Ref 'AWS::NoValue']
+                  - !If [HasHaiku, arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-haiku-5-5, !Ref 'AWS::NoValue']
+                  - !If [HasHaiku, arn:aws:bedrock:ap-southeast-4::foundation-model/anthropic.claude-haiku-5-5, !Ref 'AWS::NoValue']
+                  - !If [HasHaiku, arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-5-5, !Ref 'AWS::NoValue']
+              - !If
+                - HasHaiku
+                - Sid: DenyHaikuBackingWithoutProfile
+                  Effect: Deny
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: [arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-haiku-5-5,
+                    arn:aws:bedrock:ap-southeast-4::foundation-model/anthropic.claude-haiku-5-5,
+                    arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-5-5]
+                  Condition:
+                    StringNotEquals:
+                      'bedrock:InferenceProfileArn':
+                        - !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/au.anthropic.claude-haiku-5-5'
+                        - !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5'
+                - !Ref 'AWS::NoValue'
+              # Belt and braces: no IAM write of any kind. iam:PassRole is not matched here; it is handled below.
+              - Sid: DenyIamWrite
+                Effect: Deny
+                Action: ['iam:Create*', 'iam:Put*', 'iam:Attach*', 'iam:Update*', 'iam:Delete*', 'iam:Detach*',
+                  'iam:Tag*', 'iam:Untag*', 'iam:Add*', 'iam:Remove*', 'iam:Set*']
+                Resource: '*'
+              # Passing any role except the one lab execution role is refused, whatever the service.
+              - Sid: DenyPassRoleOtherThanLabExec
+                Effect: Deny
+                Action: iam:PassRole
+                NotResource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-lambda-exec'
+              - Sid: DenyEverythingElse
+                Effect: Deny
+                NotAction: [bedrock:ListFoundationModels, bedrock:GetFoundationModel, bedrock:GetFoundationModelAvailability,
+                  bedrock:ListInferenceProfiles, bedrock:GetInferenceProfile, bedrock:ListGuardrails,
+                  bedrock:ListFoundationModelAgreementOffers, bedrock:GetUseCaseForModelAccess,
+                  bedrock:ListProvisionedModelThroughputs, bedrock:ListCustomModels, bedrock:ListImportedModels,
+                  bedrock:ListMarketplaceModelEndpoints, bedrock:ListPromptRouters, bedrock:InvokeModel,
+                  bedrock:InvokeModelWithResponseStream, bedrock:GetGuardrail, bedrock:UpdateGuardrail,
+                  bedrock:DeleteGuardrail, bedrock:CreateGuardrailVersion, bedrock:ApplyGuardrail,
+                  bedrock:ListTagsForResource, bedrock:CreateGuardrail, bedrock:TagResource, sagemaker:ListHubContents,
+                  aws-marketplace:ViewSubscriptions,
+                  lambda:ListFunctions, lambda:GetAccountSettings, lambda:CreateFunction, lambda:TagResource,
+                  lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:GetFunctionCodeSigningConfig,
+                  lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration, lambda:InvokeFunction,
+                  lambda:DeleteFunction, lambda:ListTags, lambda:GetPolicy,
+                  iam:PassRole, iam:GetRole, iam:ListRolePolicies, iam:GetRolePolicy, iam:ListAttachedRolePolicies,
+                  iam:ListRoles,
+                  logs:DescribeLogGroups, logs:DescribeLogStreams, logs:GetLogEvents, logs:FilterLogEvents,
+                  logs:DeleteLogGroup,
+                  cloudwatch:GetMetricData, cloudwatch:GetMetricStatistics, cloudwatch:ListMetrics]
+                Resource: '*'
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  AuditorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ai-workboard-lab-auditor
+      Description: Read-only auditor for the Bedrock labs. No write access and no learner data except the Cognito user list.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref AuditorPrincipalArn
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: lab-auditor-read-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: LookupCloudTrailEvents
+                Effect: Allow
+                Action: cloudtrail:LookupEvents
+                Resource: '*'
+              - Sid: ReadUsageTable
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:DescribeTable
+                Resource: !GetAtt UsageTable.Arn
+              - Sid: ReadStackLogGroups
+                Effect: Allow
+                Action:
+                  - logs:GetLogEvents
+                  - logs:FilterLogEvents
+                  - logs:DescribeLogStreams
+                  - logs:StartQuery
+                Resource:
+                  - !GetAtt SessionFnLogGroup.Arn
+                  - !GetAtt ApiAccessLogGroup.Arn
+                  - !GetAtt AuditLogGroup.Arn
+              - Sid: ListLogGroupsAndQueryResults
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:GetQueryResults
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': 'ap-southeast-2'
+              - Sid: ReadAlarmsAndMetrics
+                Effect: Allow
+                Action:
+                  - cloudwatch:DescribeAlarms
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:ListMetrics
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': 'ap-southeast-2'
+              - Sid: ReadStackRoles
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                Resource:
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-session-fn'
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-learner'
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-auditor'
+              - Sid: ReadBedrockGuardrailsAndModels
+                Effect: Allow
+                Action:
+                  - bedrock:ListGuardrails
+                  - bedrock:GetGuardrail
+                  - bedrock:ListFoundationModels
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'aws:RequestedRegion': 'ap-southeast-2'
+              - Sid: ReadBudget
+                Effect: Allow
+                Action: budgets:ViewBudget
+                Resource: !Sub 'arn:aws:budgets::${AWS::AccountId}:budget/${AWS::StackName}-monthly'
+              # Personal data: needed to map a learner hash back to a person during an audit.
+              - Sid: ReadUserPool
+                Effect: Allow
+                Action:
+                  - cognito-idp:ListUsers
+                  - cognito-idp:DescribeUserPool
+                Resource: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}'
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # ---------------------------------------------------------------- function and API
+  # Zip with no dependencies. Plain environment variables, no secrets; ModelSet drives role policy and Lambda.
+  SessionFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: LearnerLabRole
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-lab-session'
+      Description: Starts a Bedrock lab session and returns a one-time AWS Console link.
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt SessionFnRole.Arn
+      Code:
+        S3Bucket: !Ref LambdaCodeBucket
+        S3Key: !Ref LambdaCodeKey
+      # JSON log format keeps each log line a JSON object, which the metric filters below rely on.
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref SessionFnLogGroup
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref LambdaReservedConcurrency, !Ref 'AWS::NoValue']
+      Environment:
+        Variables:
+          ROLE_ARN: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-learner'
+          TABLE_NAME: !Ref UsageTable
+          USER_POOL_ID: !Ref UserPoolId
+          ACCOUNT_ID: !Ref 'AWS::AccountId'
+          SITE_URL: !Ref SiteUrl
+          CONSOLE_DESTINATION: !Ref ConsoleDestination
+          LAB_MODEL_SET: !Ref ModelSet
+          LABS_ENABLED: !Ref LabsEnabled
+          MAX_NEW_SESSIONS_PER_DAY: !Ref MaxNewSessionsPerDay
+          GLOBAL_MAX_SESSIONS_PER_DAY: !Ref GlobalMaxSessionsPerDay
+          MAX_MINTS_PER_SESSION: !Ref MaxMintsPerSession
+          MIN_SECONDS_BETWEEN_MINTS: !Ref MinSecondsBetweenMints
+          REQUIRE_EMAIL_VERIFIED: !Ref RequireEmailVerified
+          REQUIRED_GROUP: !Ref RequiredLearnerGroup
+          FEDERATION_METHOD: !Ref FederationMethod
+          POLICY_VERSION: v1
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # HTTP API, no WAF (cannot attach). Abuse is bounded by the throttle, learner group, caps and budget.
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub '${AWS::StackName}-lab-api'
+      Description: Bedrock lab session API.
+      ProtocolType: HTTP
+      # Origins only (scheme and host, no path, no wildcard). The browser sends no cookies.
+      CorsConfiguration:
+        AllowOrigins:
+          - !Join ['', [!Select [0, !Split ['/', !Ref SiteUrl]], '//', !Select [2, !Split ['/', !Ref SiteUrl]]]]
+          - !Join ['', [!Select [0, !Split ['/', !Ref DevUrl]], '//', !Select [2, !Split ['/', !Ref DevUrl]]]]
+          - !If
+            - HasExtraSiteUrl
+            - !Join ['', [!Select [0, !Split ['/', !Ref ExtraSiteUrl]], '//', !Select [2, !Split ['/', !Ref ExtraSiteUrl]]]]
+            - !Ref 'AWS::NoValue'
+        AllowMethods: [GET, POST, DELETE, OPTIONS]
+        AllowHeaders: [authorization, content-type, idempotency-key]
+        MaxAge: 600
+        AllowCredentials: false
+      Tags:
+        Project: ai-workboard
+        Component: bedrock-labs
+        ManagedBy: cloudformation
+
+  # The site sends the Cognito ID token (it carries the audience, the access token does not).
+  JwtAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref HttpApi
+      Name: !Sub '${AWS::StackName}-cognito'
+      AuthorizerType: JWT
+      IdentitySource:
+        - '$request.header.Authorization'
+      JwtConfiguration:
+        Issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}'
+        Audience:
+          - !Ref UserPoolClientId
+
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt SessionFunction.Arn
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 20000
+
+  Route:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: 'POST /lab/session'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub 'integrations/${Integration}'
+
+  # The learner ends their own lab. Same sign-in check as starting one.
+  EndRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: 'DELETE /lab/session'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub 'integrations/${Integration}'
+
+  # The learner asks whether they have a live lab (read only), so End lab works from any browser.
+  StatusRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: 'GET /lab/session'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub 'integrations/${Integration}'
+
+  # Throttling is per route. Access logs have no Authorization header and no body.
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [Route, EndRoute, StatusRoute]
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 10
+      RouteSettings:
+        'POST /lab/session':
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+        'DELETE /lab/session':
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+        'GET /lab/session':
+          ThrottlingRateLimit: 5
+          ThrottlingBurstLimit: 10
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","requestTime":"$context.requestTime","sourceIp":"$context.identity.sourceIp","routeKey":"$context.routeKey","status":"$context.status","responseLength":"$context.responseLength","integrationStatus":"$context.integrationStatus","integrationError":"$context.integrationErrorMessage","authorizerError":"$context.authorizer.error"}'
+      Tags:
+        Project: ai-workboard
+        Component: bedrock-labs
+        ManagedBy: cloudformation
+
+  InvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SessionFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/POST/lab/session'
+
+  InvokePermissionEnd:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SessionFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/DELETE/lab/session'
+
+  InvokePermissionStatus:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SessionFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/GET/lab/session'
+
+  # ---------------------------------------------------------------- alerts
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-alerts'
+      DisplayName: AI Workboard labs
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # Only this stack's rules and alarms may publish, and only over TLS.
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref AlertTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EventBridgeRulesOfThisStack
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-*'
+          - Sid: AlarmsOfThisStack
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:aws:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-*'
+              StringEquals:
+                'aws:SourceAccount': !Ref 'AWS::AccountId'
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: '*'
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  # Email on AccessDenied by a LearnerLab session, AlertEventSources only. IAM events land in us-east-1.
+  AccessDeniedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub '${AWS::StackName}-lab-access-denied'
+      Description: Email when a LearnerLab session is denied on an allow-listed service.
+      # Plain ENABLED skips read-only management events (Get, List, Describe). The console makes dozens of those in
+      # the background (one lab run produced about 100 denied reads and about ten emails on 2026-11-13), so the email
+      # only covers denied writes and uses. AccessDeniedLogRule below still keeps every denied call, read-only too.
+      State: ENABLED
+      EventPattern:
+        detail-type:
+          - AWS API Call via CloudTrail
+        detail:
+          errorCode:
+            - AccessDenied
+            - AccessDeniedException
+            - Client.UnauthorizedOperation
+            - UnauthorizedOperation
+          eventSource: !Split [',', !Ref AlertEventSources]
+          # The console calls these two in the background all the time (observed 2026-11-14: they still mailed even
+          # with State ENABLED), so they never mail. Denied S3 or KMS calls of any other name still do.
+          eventName:
+            - anything-but:
+                - ListBuckets
+                - Decrypt
+          userIdentity:
+            sessionContext:
+              sessionIssuer:
+                arn:
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-learner'
+      Targets:
+        - Id: AlertTopic
+          Arn: !Ref AlertTopic
+          InputTransformer:
+            InputPathsMap:
+              eventSource: '$.detail.eventSource'
+              eventName: '$.detail.eventName'
+              errorCode: '$.detail.errorCode'
+              session: '$.detail.userIdentity.arn'
+              time: '$.detail.eventTime'
+            InputTemplate: '"Bedrock lab AccessDenied: <eventSource> <eventName> (<errorCode>) by <session> at <time>. Details are in the lab audit log group."'
+
+  # Every denied call of every service, for the auditor, with no email.
+  AuditLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/events/${AWS::StackName}-lab-access-denied'
+      RetentionInDays: 30
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  AuditLogResourcePolicy:
+    Type: AWS::Logs::ResourcePolicy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-events-to-audit-log'
+      PolicyDocument: !Sub
+        - |
+          {"Version":"2012-10-17","Statement":[{"Sid":"EventBridgeToAuditLog","Effect":"Allow","Principal":{"Service":["events.amazonaws.com","delivery.logs.amazonaws.com"]},"Action":["logs:CreateLogStream","logs:PutLogEvents"],"Resource":"${GroupArn}"}]}
+        - GroupArn: !GetAtt AuditLogGroup.Arn
+
+  AccessDeniedLogRule:
+    Type: AWS::Events::Rule
+    DependsOn: AuditLogResourcePolicy
+    Properties:
+      Name: !Sub '${AWS::StackName}-lab-access-denied-log'
+      Description: Keep every AccessDenied by a LearnerLab session in the audit log group.
+      State: ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS
+      EventPattern:
+        detail-type:
+          - AWS API Call via CloudTrail
+        detail:
+          errorCode:
+            - AccessDenied
+            - AccessDeniedException
+            - Client.UnauthorizedOperation
+            - UnauthorizedOperation
+          userIdentity:
+            sessionContext:
+              sessionIssuer:
+                arn:
+                  - !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-learner'
+      Targets:
+        - Id: AuditLogGroup
+          Arn: !GetAtt AuditLogGroup.Arn
+
+  # ---------------------------------------------------------------- alarms and metric filters
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-lambda-errors'
+      AlarmDescription: The lab-session Lambda returned an error.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref SessionFunction }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-lambda-throttles'
+      AlarmDescription: The lab-session Lambda was throttled.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref SessionFunction }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-api-5xx'
+      AlarmDescription: The lab API answered with a server error.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  Api4xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-api-4xx'
+      AlarmDescription: Many client errors in five minutes, so probing or a broken sign-in.
+      Namespace: AWS/ApiGateway
+      MetricName: 4xx
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 100
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  DynamoThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-dynamodb-throttles'
+      AlarmDescription: The usage table throttled a read or write.
+      Metrics:
+        - Id: throttles
+          Expression: FILL(reads, 0) + FILL(writes, 0)
+          Label: ThrottleEvents
+          ReturnData: true
+        - Id: reads
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/DynamoDB
+              MetricName: ReadThrottleEvents
+              Dimensions:
+                - { Name: TableName, Value: !Ref UsageTable }
+            Period: 300
+            Stat: Sum
+        - Id: writes
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/DynamoDB
+              MetricName: WriteThrottleEvents
+              Dimensions:
+                - { Name: TableName, Value: !Ref UsageTable }
+            Period: 300
+            Stat: Sum
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # The Lambda logs an object per request; the JSON log format nests it under message.
+  CapacityMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref SessionFnLogGroup
+      FilterPattern: '{ $.message.decision = "capacity" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub '${AWS::StackName}/Lab'
+          MetricName: CapacityReached
+          MetricValue: '1'
+          DefaultValue: 0
+
+  CapacityReachedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-capacity-reached'
+      AlarmDescription: The global daily session cap was hit. Raise it or check for abuse.
+      Namespace: !Sub '${AWS::StackName}/Lab'
+      MetricName: CapacityReached
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  LimitHitsMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref SessionFnLogGroup
+      FilterPattern: '{ ($.message.decision = "daily_limit") || ($.message.decision = "too_many_links") }'
+      MetricTransformations:
+        - MetricNamespace: !Sub '${AWS::StackName}/Lab'
+          MetricName: LearnerLimitHits
+          MetricValue: '1'
+          DefaultValue: 0
+
+  LimitHitsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-learner-limit-hits'
+      AlarmDescription: Many learners hit their daily or link limits in 15 minutes, so a limit may be too tight or a client is retrying.
+      Namespace: !Sub '${AWS::StackName}/Lab'
+      MetricName: LearnerLimitHits
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # STS refuses a token above 4096 bytes; the Lambda logs how full it was.
+  TokenUtilizationMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref SessionFnLogGroup
+      FilterPattern: '{ $.message.tokenUtilization > 0 }'
+      MetricTransformations:
+        - MetricNamespace: !Sub '${AWS::StackName}/Lab'
+          MetricName: TokenUtilization
+          MetricValue: '$.message.tokenUtilization'
+
+  TokenUtilizationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-token-utilization'
+      AlarmDescription: The assumed-role token is near its size limit (above 60). Shorten the session policy.
+      Namespace: !Sub '${AWS::StackName}/Lab'
+      MetricName: TokenUtilization
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 60
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # The Lambda logs rollbackFailed when an undo fails.
+  RollbackFailedMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref SessionFnLogGroup
+      FilterPattern: '{ $.message.rollbackFailed = true }'
+      MetricTransformations:
+        - { MetricNamespace: !Sub '${AWS::StackName}/Lab', MetricName: RollbackFailed, MetricValue: '1', DefaultValue: 0 }
+
+  RollbackFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-rollback-failed'
+      AlarmDescription: A failed lab start could not be undone, so a counter stayed charged.
+      Namespace: !Sub '${AWS::StackName}/Lab'
+      MetricName: RollbackFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  # ---------------------------------------------------------------- budget
+  # Alerts only; covers the whole (shared) account.
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudget
+    Properties:
+      Budget:
+        BudgetName: !Sub '${AWS::StackName}-monthly'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+
+  # ---------------------------------------------------------------- optional trail
+  # Off by default: the Organization may already run a trail. The ARN is built from the stack name (no cycle).
+  TrailBucket:
+    Type: AWS::S3::Bucket
+    Condition: HasTrail
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-trail-logs
+            Status: Enabled
+            ExpirationInDays: 365
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  TrailBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: HasTrail
+    Properties:
+      Bucket: !Ref TrailBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudTrailAclCheck
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: s3:GetBucketAcl
+            Resource: !GetAtt TrailBucket.Arn
+            Condition:
+              StringEquals:
+                'aws:SourceArn': !Sub 'arn:aws:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}-lab-trail'
+          - Sid: CloudTrailWrite
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub '${TrailBucket.Arn}/AWSLogs/${AWS::AccountId}/*'
+            Condition:
+              StringEquals:
+                's3:x-amz-acl': bucket-owner-full-control
+                'aws:SourceArn': !Sub 'arn:aws:cloudtrail:${AWS::Region}:${AWS::AccountId}:trail/${AWS::StackName}-lab-trail'
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt TrailBucket.Arn
+              - !Sub '${TrailBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  Trail:
+    Type: AWS::CloudTrail::Trail
+    Condition: HasTrail
+    DependsOn: TrailBucketPolicy
+    Properties:
+      TrailName: !Sub '${AWS::StackName}-lab-trail'
+      S3BucketName: !Ref TrailBucket
+      IsLogging: true
+      IsMultiRegionTrail: false
+      IncludeGlobalServiceEvents: true
+      EnableLogFileValidation: true
+      EventSelectors:
+        - ReadWriteType: All
+          IncludeManagementEvents: true
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+Outputs:
+  ApiUrl:
+    Description: Value for the VITE_LAB_API_URL build setting. No trailing slash. Not a secret.
+    Value: !GetAtt HttpApi.ApiEndpoint
+  LearnerLabRoleArn:
+    Description: The role learners work as in the AWS Console. Use "Revoke sessions" on it as the emergency stop.
+    Value: !GetAtt LearnerLabRole.Arn
+  LabLambdaExecRoleArn:
+    Description: The one execution role learners may pick for their bedrock-demo-* Lambda functions (the only role they can pass).
+    Value: !GetAtt LabLambdaExecRole.Arn
+  AuditorRoleArn:
+    Description: Read-only auditor role. Assumable only by the AuditorPrincipalArn.
+    Value: !GetAtt AuditorRole.Arn
+  UsageTableName:
+    Description: DynamoDB usage log (start time, learner hash, session id, expiry). No credentials, links or prompts.
+    Value: !Ref UsageTable
+  AlertTopicArn:
+    Description: SNS topic for alarms and AccessDenied alerts. Confirm the email subscription once.
+    Value: !Ref AlertTopic
+  SessionFunctionName:
+    Description: Name of the lab-session Lambda, for updating its code.
+    Value: !Ref SessionFunction

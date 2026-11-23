@@ -1,0 +1,2587 @@
+{
+  "about": "Cases for IAM SimulateCustomPolicy against infra/policies. Read-only: the simulator creates nothing. Run it with infra/test/simulation.mjs (see infra/README.md, Validation evidence). 'expect' is what the policy author intends; 'aws' is what AWS answered on 'ranAt' (filled in by 'node infra/test/simulation.mjs apply <results.json>'). The role policy is the identity policy; the session policy is passed as a permissions boundary, which has the same intersection rule as an AssumeRole session policy.",
+  "account": "679289940597",
+  "sessionTimes": {
+    "valid": "2026-11-03T10:00:00Z",
+    "expired": "2026-11-03T12:00:00Z",
+    "expiresAt": "2026-11-03T11:00:00Z"
+  },
+  "arns": {
+    "micro": "arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-micro-v1:0",
+    "lite": "arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-lite-v1:0",
+    "pro": "arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-pro-v1:0",
+    "premier": "arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-premier-v1:0",
+    "claude3": "arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-3-haiku-20240307-v1:0",
+    "microUs": "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0",
+    "microMel": "arn:aws:bedrock:ap-southeast-4::foundation-model/amazon.nova-micro-v1:0",
+    "apacMicro": "arn:aws:bedrock:ap-southeast-2:679289940597:inference-profile/apac.amazon.nova-micro-v1:0",
+    "auProfile": "arn:aws:bedrock:ap-southeast-2:679289940597:inference-profile/au.anthropic.claude-haiku-5-5",
+    "globalProfile": "arn:aws:bedrock:ap-southeast-2:679289940597:inference-profile/global.anthropic.claude-haiku-5-5",
+    "haikuSyd": "arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-haiku-5-5",
+    "haikuMel": "arn:aws:bedrock:ap-southeast-4::foundation-model/anthropic.claude-haiku-5-5",
+    "haikuAny": "arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-5-5",
+    "sonnet": "arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-sonnet-4-20250514-v1:0",
+    "guardrail": "arn:aws:bedrock:ap-southeast-2:679289940597:guardrail/abc123def456",
+    "hub": "arn:aws:sagemaker:ap-southeast-2:aws:hub/SageMakerPublicHub",
+    "any": "*",
+    "fnDemo": "arn:aws:lambda:ap-southeast-2:679289940597:function:bedrock-demo-x",
+    "fnOther": "arn:aws:lambda:ap-southeast-2:679289940597:function:other-function",
+    "fnDemoUs": "arn:aws:lambda:us-east-1:679289940597:function:bedrock-demo-x",
+    "execRole": "arn:aws:iam::679289940597:role/ai-workboard-lab-lambda-exec",
+    "otherRole": "arn:aws:iam::679289940597:role/some-admin-role",
+    "learnerRole": "arn:aws:iam::679289940597:role/ai-workboard-lab-learner",
+    "logDemo": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-x",
+    "logDemoStream": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-x:*",
+    "logOther": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/other-function",
+    "logOtherStream": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/other-function:*",
+    "logSessionFn": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/ai-workboard-labs-lab-session:*"
+  },
+  "contexts": {
+    "syd": {
+      "aws:RequestedRegion": "ap-southeast-2"
+    },
+    "us": {
+      "aws:RequestedRegion": "us-east-1"
+    },
+    "mel": {
+      "aws:RequestedRegion": "ap-southeast-4"
+    },
+    "unspecified": {
+      "aws:RequestedRegion": "unspecified"
+    },
+    "tagLab": {
+      "aws:RequestTag/lab": "bedrock-lab",
+      "aws:TagKeys": [
+        "lab"
+      ]
+    },
+    "tagOther": {
+      "aws:RequestTag/lab": "admin",
+      "aws:TagKeys": [
+        "lab"
+      ]
+    },
+    "tagExtra": {
+      "aws:RequestTag/lab": "bedrock-lab",
+      "aws:TagKeys": [
+        "lab",
+        "owner"
+      ]
+    },
+    "resLab": {
+      "aws:ResourceTag/lab": "bedrock-lab"
+    },
+    "resAdmin": {
+      "aws:ResourceTag/lab": "admin"
+    },
+    "viaBedrock": {
+      "aws:CalledViaLast": "bedrock.amazonaws.com"
+    },
+    "profAu": {
+      "bedrock:InferenceProfileArn": "arn:aws:bedrock:ap-southeast-2:679289940597:inference-profile/au.anthropic.claude-haiku-5-5"
+    },
+    "profGlobal": {
+      "bedrock:InferenceProfileArn": "arn:aws:bedrock:ap-southeast-2:679289940597:inference-profile/global.anthropic.claude-haiku-5-5"
+    },
+    "vpc": {
+      "lambda:VpcIds": [
+        "vpc-0abc1234"
+      ]
+    },
+    "layer": {
+      "lambda:Layer": [
+        "arn:aws:lambda:ap-southeast-2:679289940597:layer:somelayer:1"
+      ]
+    },
+    "passLambda": {
+      "iam:PassedToService": "lambda.amazonaws.com"
+    },
+    "passEc2": {
+      "iam:PassedToService": "ec2.amazonaws.com"
+    }
+  },
+  "cases": [
+    {
+      "id": "nova-micro-invoke",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "micro",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "nova-lite-stream",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModelWithResponseStream",
+      "res": "lite",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "nova-pro-invoke",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "pro",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "nova-premier-not-listed",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "premier",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "claude3-haiku-not-listed",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "claude3",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "nova-set-no-haiku-profile",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "auProfile",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "nova-micro-in-us-east-1",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "microUs",
+      "ctx": [
+        "us"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "nova-micro-in-melbourne",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "microMel",
+      "ctx": [
+        "mel"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "nova-apac-profile-not-listed",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "apacMicro",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "haiku-au-profile",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "auProfile",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "haiku-global-profile-stream",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModelWithResponseStream",
+      "res": "globalProfile",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "haiku-au-backing-sydney",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuSyd",
+      "ctx": [
+        "syd",
+        "profAu"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "haiku-au-backing-melbourne",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuMel",
+      "ctx": [
+        "mel",
+        "profAu"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "haiku-global-backing-region-less",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuAny",
+      "ctx": [
+        "unspecified",
+        "profGlobal"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "haiku-global-backing-wrong-region",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuAny",
+      "ctx": [
+        "us",
+        "profGlobal"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "haiku-backing-direct-no-profile",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuSyd",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "haiku-region-less-backing-no-profile",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuAny",
+      "ctx": [
+        "unspecified"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "haiku-set-sonnet-not-listed",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "bedrock:InvokeModel",
+      "res": "sonnet",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "guardrail-create-tagged",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-create-other-tag-value",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "tagOther"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-create-untagged",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-create-extra-tag-key",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "tagExtra"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-create-wrong-region",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "us",
+        "tagLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "guardrail-tag-untagged-with-lab",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:TagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-tag-own",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:TagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-retag-admin-guardrail",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:TagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "guardrail-tag-with-other-value",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:TagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "tagOther"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-untag",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:UntagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "guardrail-update-own",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:UpdateGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-update-admin",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:UpdateGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-delete-own",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:DeleteGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-delete-untagged",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:DeleteGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-apply-own",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ApplyGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-apply-admin",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ApplyGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "guardrail-version-own",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateGuardrailVersion",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-list",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ListGuardrails",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "guardrail-list-us-east-1",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ListGuardrails",
+      "res": "any",
+      "ctx": [
+        "us"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "catalog-list-foundation-models",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ListFoundationModels",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "catalog-get-foundation-model",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:GetFoundationModel",
+      "res": "micro",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "catalog-list-inference-profiles",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ListInferenceProfiles",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "catalog-agreement-offers",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:ListFoundationModelAgreementOffers",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "sagemaker-public-hub",
+      "set": "nova",
+      "session": "none",
+      "action": "sagemaker:ListHubContents",
+      "res": "hub",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "marketplace-view-via-bedrock",
+      "set": "nova",
+      "session": "none",
+      "action": "aws-marketplace:ViewSubscriptions",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "viaBedrock"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "marketplace-view-direct",
+      "set": "nova",
+      "session": "none",
+      "action": "aws-marketplace:ViewSubscriptions",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "marketplace-subscribe",
+      "set": "nova",
+      "session": "none",
+      "action": "aws-marketplace:Subscribe",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "viaBedrock"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-create-agent",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateAgent",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-retrieve",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:Retrieve",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-create-knowledge-base",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateKnowledgeBase",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-provisioned-throughput",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateProvisionedModelThroughput",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-customization-job",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateModelCustomizationJob",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-model-import",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateModelImportJob",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-invocation-logging",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:PutModelInvocationLoggingConfiguration",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-create-inference-profile",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateInferenceProfile",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-bearer-token",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CallWithBearerToken",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-async-invoke",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:StartAsyncInvoke",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "off-limits-model-agreement",
+      "set": "nova",
+      "session": "none",
+      "action": "bedrock:CreateFoundationModelAgreement",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "other-service-s3",
+      "set": "nova",
+      "session": "none",
+      "action": "s3:ListAllMyBuckets",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "other-service-iam",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:CreateUser",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "other-service-sts",
+      "set": "nova",
+      "session": "none",
+      "action": "sts:AssumeRole",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "other-service-ec2",
+      "set": "nova",
+      "session": "none",
+      "action": "ec2:RunInstances",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "other-service-lambda",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "other-service-dynamodb",
+      "set": "nova",
+      "session": "none",
+      "action": "dynamodb:Scan",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-nova-micro",
+      "set": "nova",
+      "session": "valid",
+      "action": "bedrock:InvokeModel",
+      "res": "micro",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-nova-micro-expired",
+      "set": "nova",
+      "session": "expired",
+      "action": "bedrock:InvokeModel",
+      "res": "micro",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-catalog-expired",
+      "set": "nova",
+      "session": "expired",
+      "action": "bedrock:ListFoundationModels",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-catalog",
+      "set": "nova",
+      "session": "valid",
+      "action": "bedrock:ListFoundationModels",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-premier",
+      "set": "nova",
+      "session": "valid",
+      "action": "bedrock:InvokeModel",
+      "res": "premier",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-create-agent",
+      "set": "nova",
+      "session": "valid",
+      "action": "bedrock:CreateAgent",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-s3",
+      "set": "nova",
+      "session": "valid",
+      "action": "s3:ListAllMyBuckets",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-haiku-profile",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:InvokeModel",
+      "res": "auProfile",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-haiku-backing",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuSyd",
+      "ctx": [
+        "syd",
+        "profAu"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-haiku-backing-no-profile",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:InvokeModel",
+      "res": "haikuSyd",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-guardrail-create",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-guardrail-tag",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:TagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-guardrail-delete-own",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:DeleteGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-guardrail-delete-admin",
+      "set": "nova-haiku",
+      "session": "valid",
+      "action": "bedrock:DeleteGuardrail",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "session-guardrail-untag",
+      "set": "nova",
+      "session": "valid",
+      "action": "bedrock:UntagResource",
+      "res": "guardrail",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-guardrail-expired",
+      "set": "nova",
+      "session": "expired",
+      "action": "bedrock:CreateGuardrail",
+      "res": "any",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-create-tagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-create-tagged-haiku-set",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-tag-on-create",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:TagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-create-untagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-other-tag-value",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagOther"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-extra-tag-key",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagExtra"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-other-name",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnOther",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-wrong-region",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemoUs",
+      "ctx": [
+        "us",
+        "tagLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-with-vpc",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "vpc"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-create-with-layer",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "layer"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-create-with-vpc-and-layer",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "vpc",
+        "layer"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-update-config-own",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UpdateFunctionConfiguration",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-update-config-add-vpc",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UpdateFunctionConfiguration",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab",
+        "vpc"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-update-config-add-layer",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UpdateFunctionConfiguration",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab",
+        "layer"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-update-code-own",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UpdateFunctionCode",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-get-own",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:GetFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-invoke-own",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-invoke-untagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-invoke-admin-tagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-invoke-other-name-tagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "fnOther",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-delete-own",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:DeleteFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-delete-untagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:DeleteFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-delete-other-name-tagged",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:DeleteFunction",
+      "res": "fnOther",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-add-permission",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:AddPermission",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-create-function-url",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunctionUrlConfig",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-publish-layer",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:PublishLayerVersion",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-list-functions",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:ListFunctions",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-list-functions-us-east-1",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:ListFunctions",
+      "res": "any",
+      "ctx": [
+        "us"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "iam-create-role",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:CreateRole",
+      "res": "otherRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-put-role-policy",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:PutRolePolicy",
+      "res": "execRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-attach-role-policy",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:AttachRolePolicy",
+      "res": "execRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-create-policy",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:CreatePolicy",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-update-assume-role-policy",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:UpdateAssumeRolePolicy",
+      "res": "execRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-pass-exec-role-to-lambda",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:PassRole",
+      "res": "execRole",
+      "ctx": [
+        "syd",
+        "passLambda"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "iam-pass-exec-role-no-service-context",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:PassRole",
+      "res": "execRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "iam-pass-exec-role-to-ec2",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:PassRole",
+      "res": "execRole",
+      "ctx": [
+        "syd",
+        "passEc2"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab"
+        ]
+      }
+    },
+    {
+      "id": "iam-pass-other-role-to-lambda",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:PassRole",
+      "res": "otherRole",
+      "ctx": [
+        "syd",
+        "passLambda"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-pass-learner-role-to-lambda",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:PassRole",
+      "res": "learnerRole",
+      "ctx": [
+        "syd",
+        "passLambda"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "iam-get-exec-role",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:GetRole",
+      "res": "execRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "iam-get-role-policy-exec-role",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:GetRolePolicy",
+      "res": "execRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "iam-get-other-role",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:GetRole",
+      "res": "otherRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "iam-list-roles",
+      "set": "nova",
+      "session": "none",
+      "action": "iam:ListRoles",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "logs-describe-groups",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DescribeLogGroups",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "logs-describe-groups-us-east-1",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DescribeLogGroups",
+      "res": "any",
+      "ctx": [
+        "us"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-describe-streams-demo",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DescribeLogStreams",
+      "res": "logDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "logs-get-events-demo",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:GetLogEvents",
+      "res": "logDemoStream",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "logs-filter-events-demo",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:FilterLogEvents",
+      "res": "logDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "logs-get-events-other-group",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:GetLogEvents",
+      "res": "logOtherStream",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-get-events-session-function",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:GetLogEvents",
+      "res": "logSessionFn",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-delete-group-demo",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DeleteLogGroup",
+      "res": "logDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "logs-delete-group-other",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DeleteLogGroup",
+      "res": "logOther",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-put-events-demo",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:PutLogEvents",
+      "res": "logDemoStream",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "cloudwatch-get-metric-data",
+      "set": "nova",
+      "session": "none",
+      "action": "cloudwatch:GetMetricData",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "cloudwatch-put-metric-alarm",
+      "set": "nova",
+      "session": "none",
+      "action": "cloudwatch:PutMetricAlarm",
+      "res": "any",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-lambda-create-tagged",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-lambda-create-tagged-expired",
+      "set": "nova",
+      "session": "expired",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-lambda-create-with-vpc",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:CreateFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "vpc"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-lambda-invoke-untagged",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:InvokeFunction",
+      "res": "fnDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "session-pass-exec-role-to-lambda",
+      "set": "nova",
+      "session": "valid",
+      "action": "iam:PassRole",
+      "res": "execRole",
+      "ctx": [
+        "syd",
+        "passLambda"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "session-pass-exec-role-expired",
+      "set": "nova",
+      "session": "expired",
+      "action": "iam:PassRole",
+      "res": "execRole",
+      "ctx": [
+        "syd",
+        "passLambda"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-pass-other-role",
+      "set": "nova",
+      "session": "valid",
+      "action": "iam:PassRole",
+      "res": "otherRole",
+      "ctx": [
+        "syd",
+        "passLambda"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-iam-create-role",
+      "set": "nova",
+      "session": "valid",
+      "action": "iam:CreateRole",
+      "res": "otherRole",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-logs-get-events-other-group",
+      "set": "nova",
+      "session": "valid",
+      "action": "logs:GetLogEvents",
+      "res": "logOtherStream",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "session-logs-get-events-demo",
+      "set": "nova",
+      "session": "valid",
+      "action": "logs:GetLogEvents",
+      "res": "logDemoStream",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-retag-own-function",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:TagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resLab"
+      ],
+      "expect": "allowed",
+      "aws": {
+        "decision": "allowed"
+      }
+    },
+    {
+      "id": "lambda-retag-admin-function",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:TagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-retag-admin-function-other-name",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:TagResource",
+      "res": "fnOther",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-untag-own-function",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UntagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-untag-untagged-function",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UntagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "lambda-untag-admin-function",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UntagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-lambda-retag-admin-function",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:TagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resAdmin"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    },
+    {
+      "id": "session-lambda-untag-own-function",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:UntagResource",
+      "res": "fnDemo",
+      "ctx": [
+        "syd",
+        "resLab"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "explicitDeny"
+      }
+    }
+  ],
+  "run": {
+    "ranAt": "2026-11-13",
+    "tool": "iam:SimulateCustomPolicy via the AWS MCP server (read only, nothing created)",
+    "rolePolicySha256": "a4c13211a13b853fd57961fc0932bbbae7107f4556c7f772964cdeab8e75a90e",
+    "lambdaPolicySha256": "d92cde6883846909271ba0a6092abe8d04ed561022d6a07326083143932eca24",
+    "sessionTemplateSha256": "9ae9edc6c4602acca3269f52bc8ba420cf8bee4d6afcf6e0a643873b993bf13c"
+  }
+}

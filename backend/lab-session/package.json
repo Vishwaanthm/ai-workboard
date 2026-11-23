@@ -1,0 +1,7 @@
+{
+  "name": "ai-workboard-lab-session",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lambda behind POST /lab/session: mints a one-time AWS Console link for the Bedrock lab. No npm dependencies; the AWS SDK v3 clients come from the nodejs22.x Lambda runtime."
+}
