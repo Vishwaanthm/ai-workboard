@@ -24,11 +24,30 @@ export function validateCourseData(data: CourseData): string[] {
 
   for (const lab of data.labs) {
     if (!/^[a-z0-9-]+$/.test(lab.id)) errors.push(`Lab id "${lab.id}" must be a lowercase slug`)
-    const owner = data.episodes.find((m) => m.id === lab.episodeId)
-    if (!owner) errors.push(`Lab "${lab.id}" has unknown episode ${lab.episodeId}`)
-    else if (owner.labId !== lab.id) errors.push(`Episode ${owner.id} does not list lab "${lab.id}"`)
+    if (lab.episodeId !== undefined) {
+      const owner = data.episodes.find((m) => m.id === lab.episodeId)
+      if (!owner) errors.push(`Lab "${lab.id}" has unknown episode ${lab.episodeId}`)
+      else if (owner.labId !== lab.id) errors.push(`Episode ${owner.id} does not list lab "${lab.id}"`)
+    }
     if (lab.steps.length === 0) errors.push(`Lab "${lab.id}" has no steps`)
     for (const id of dup(lab.steps.map((s) => s.id))) errors.push(`Lab "${lab.id}" has duplicate step ${id}`)
+
+    const parts = lab.parts ?? []
+    for (const id of dup(parts.map((p) => p.id))) errors.push(`Lab "${lab.id}" has duplicate part ${id}`)
+    for (const part of parts) {
+      if (!/^[a-z0-9-]+$/.test(part.id)) errors.push(`Part id "${part.id}" in lab "${lab.id}" must be a lowercase slug`)
+      if (part.episodeId !== undefined && !data.episodes.some((m) => m.id === part.episodeId)) {
+        errors.push(`Part "${part.id}" in lab "${lab.id}" has unknown episode ${part.episodeId}`)
+      }
+      if (!lab.steps.some((s) => s.part === part.id)) errors.push(`Part "${part.id}" in lab "${lab.id}" has no steps`)
+    }
+    for (const step of lab.steps) {
+      if (parts.length === 0 && step.part !== undefined)
+        errors.push(`Step ${step.id} in lab "${lab.id}" names a part but the lab has none`)
+      if (parts.length > 0 && !parts.some((p) => p.id === step.part)) {
+        errors.push(`Step ${step.id} in lab "${lab.id}" must name one of its parts`)
+      }
+    }
   }
 
   for (const n of dup(data.episodes.map((e) => e.number))) errors.push(`Duplicate episode number ${n}`)

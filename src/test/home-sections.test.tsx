@@ -11,6 +11,9 @@ import { home } from '@/data/home'
 import { dateOrTba } from '@/lib/useCopy'
 import { renderApp } from './helpers'
 
+/** The home page h1 is the course title. */
+const HOME_HEADING = courseData.course.title
+
 const originalMatchMedia = window.matchMedia
 
 function mockReducedMotion(matches: boolean) {
@@ -93,7 +96,7 @@ describe('header mega-menu', () => {
   it('opens the Course menu with the overview and every episode, and Escape closes it and restores focus', async () => {
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: courseData.course.title })
+    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
     const trigger = screen.getByRole('button', { name: 'Course' })
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
@@ -125,7 +128,7 @@ describe('header mega-menu', () => {
   it('ArrowDown on a trigger opens it and focuses the first link; only one menu is open at a time', async () => {
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: courseData.course.title })
+    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
     const course = screen.getByRole('button', { name: 'Course' })
     const learn = screen.getByRole('button', { name: 'Learn' })
 
@@ -175,7 +178,7 @@ describe('header mega-menu', () => {
   it('offers the same groups inside the mobile menu', async () => {
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: courseData.course.title })
+    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
     await user.click(screen.getByRole('button', { name: 'Open menu' }))
     const sheet = await screen.findByRole('dialog')
     const group = within(sheet).getByRole('button', { name: 'Course' })
@@ -193,7 +196,7 @@ describe('explore by episode tabs', () => {
   it('uses a roving tabindex and moves with the arrow, Home and End keys', async () => {
     const user = userEvent.setup()
     renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: courseData.course.title })
+    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
     const tablist = screen.getByRole('tablist', { name: 'Course episodes' })
     const tabs = within(tablist).getAllByRole('tab')
     expect(tabs).toHaveLength(courseData.episodes.length)
@@ -316,7 +319,7 @@ describe('home placeholders', () => {
 
   it('shows the catalog analogy and one journey step per episode, linked to its lesson', async () => {
     renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: courseData.course.title })
+    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
     const analogy = screen.getByRole('region', { name: home.analogy.title })
     expect(within(analogy).getByText(home.analogy.quote)).toBeInTheDocument()
     for (const item of home.analogy.items) expect(within(analogy).getByText(item.title)).toBeInTheDocument()
@@ -330,20 +333,18 @@ describe('home placeholders', () => {
     })
   })
 
-  it('renders every new home section without a testimonial', async () => {
+  it('renders every new home section without a testimonial (Contact is hidden by default)', async () => {
     renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: courseData.course.title })
+    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
     for (const name of [
-      'Bedrock is a restaurant',
+      'What Amazon Bedrock gives you',
       'Models on Amazon Bedrock',
       'Explore by episode',
-      "Priya's dinner-idea app",
-      'Learning hub',
-      'Ready when you are',
+      'One app, built step by step',
     ]) {
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument()
     }
-    expect(screen.getAllByText('TBA').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('heading', { level: 2, name: 'Learning hub' })).toBeNull()
     expect(document.querySelector('blockquote')).toBeNull()
   })
 })

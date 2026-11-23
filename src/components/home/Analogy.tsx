@@ -1,21 +1,21 @@
-import { BookOpenText, ChefHat, CookingPot, DoorOpen, Receipt, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Cable, Coins, Cpu, Database, Library, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { ANALOGY_IMAGE } from '@/components/media/covers'
 import { Reveal } from '@/components/motion/Reveal'
 import type { AnalogyIcon, HomeSections } from '@/data/types'
 
 const ICONS: Record<AnalogyIcon, LucideIcon> = {
-  door: DoorOpen,
-  menu: BookOpenText,
-  chef: ChefHat,
-  dish: Receipt,
-  manager: ShieldCheck,
-  kitchen: CookingPot,
+  api: Cable,
+  catalog: Library,
+  models: Cpu,
+  tokens: Coins,
+  guardrails: ShieldCheck,
+  build: Database,
 }
 
 /**
- * The course's running analogy on ink (catalog words from home.ts): a working kitchen photo in a framed
- * window and, beside it, the whole analogy sentence and one row per element with a lucide icon. Rows
- * without a catalog meaning show the title alone (nothing is invented to fill them).
+ * The "What Amazon Bedrock gives you" facts on ink (words from home.ts): a code photo in a framed window
+ * and, beside it, the summary sentence and one row per fact with a lucide icon. Rows without a meaning
+ * show the title alone (nothing is invented to fill them).
  */
 export function Analogy({ analogy, headingId }: { analogy: HomeSections['analogy']; headingId: string }) {
   return (
@@ -25,7 +25,7 @@ export function Analogy({ analogy, headingId }: { analogy: HomeSections['analogy
           src={ANALOGY_IMAGE.src}
           srcSet={ANALOGY_IMAGE.srcSet}
           sizes="(min-width: 1024px) 45vw, 100vw"
-          alt="A restaurant kitchen during service, a chef working at the pass"
+          alt="Code on a computer screen"
           loading="lazy"
           decoding="async"
           width={1280}
@@ -35,7 +35,7 @@ export function Analogy({ analogy, headingId }: { analogy: HomeSections['analogy
       </Reveal>
       <div className="min-w-0">
         <Reveal>
-          <p className="font-mono text-sm font-semibold text-volt">The running analogy</p>
+          <p className="font-mono text-sm font-semibold text-volt">At a glance</p>
           <h2 id={headingId} className="mt-3 text-[34px] leading-[1.02] md:text-[48px]">
             {analogy.title}
           </h2>

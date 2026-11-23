@@ -3,7 +3,7 @@ import { courseCounts, courseData, placeholderFiles } from '@/data'
 import { validateCourseData } from '@/data/validate'
 import { cloneData } from './helpers'
 
-const dataFiles = import.meta.glob('/src/data/{course,labs,quizzes,site,home}.ts', {
+const dataFiles = import.meta.glob('/src/data/{course,labs,quizzes,site,home,balance}.ts', {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -30,10 +30,15 @@ describe('course data', () => {
     }
   })
 
-  it('marks every data file as placeholder content', () => {
-    expect(Object.keys(dataFiles)).toHaveLength(5)
+  it('marks every data file that still holds placeholder content', () => {
+    expect(Object.keys(dataFiles)).toHaveLength(6)
     for (const [path, raw] of Object.entries(dataFiles)) {
       const text = raw.replace(/\r\n/g, '\n')
+      if (path === '/src/data/labs.ts') {
+        // Real labs (written 2026-11-03 from the reviewed lab draft).
+        expect(text, path).toContain('export const IS_PLACEHOLDER = false')
+        continue
+      }
       expect(text.trimStart().startsWith('/*\n * TODO(content)'), path).toBe(true)
       expect(text, path).toContain('export const IS_PLACEHOLDER = true')
     }
@@ -59,7 +64,7 @@ describe('course data', () => {
       expect(e.services?.length).toBeGreaterThan(0)
     }
     // E01 is finished: real chapter names with start times from the video's timeline.
-    const [e01, ...others] = courseData.episodes
+    const [e01, ...rest] = courseData.episodes
     expect(e01!.chapters!.map((c) => c.label)).toEqual([
       'What Bedrock is',
       'Paying and getting in',
@@ -70,31 +75,105 @@ describe('course data', () => {
     expect(e01!.videos).toEqual({ en: '/videos/e01/en.mp4' })
     expect(e01!.captions).toEqual({ en: '/videos/e01/en.vtt' })
     expect(e01!.poster).toBe('/videos/e01/poster.jpg')
-    // The other episodes have no video and no chapter times yet.
-    expect(others.every((e) => Object.keys(e.videos).length === 0)).toBe(true)
-    expect(others.flatMap((e) => e.chapters ?? []).every((c) => c.t === undefined)).toBe(true)
-    expect(courseData.episodes.filter((m) => m.labId)).toHaveLength(2)
-    expect(courseData.labs.some((l) => l.untested && l.steps.some((s) => s.code))).toBe(true)
-    expect(courseData.labs.some((l) => l.steps.every((s) => !s.code))).toBe(true)
-    const kinds = new Set(courseData.episodes.flatMap((m) => (m.notes ?? []).map((n) => n.kind)))
-    expect([...kinds].sort()).toEqual(['callout', 'code', 'list', 'p', 'steps', 'table'])
+    // E02 is finished too: real chapter names, with the start of each "Chapter N" title card.
+    const [e02, e03, e04, e05] = rest
+    expect(e02!.chapters!.map((c) => c.label)).toEqual([
+      'The chat playground',
+      'Tokens and cost',
+      'The dials',
+      'Compare and prompt habits',
+    ])
+    expect(e02!.chapters!.map((c) => c.t)).toEqual([0, 212, 468, 713])
+    expect(e02!.videos).toEqual({ en: '/videos/e02/en.mp4' })
+    expect(e02!.captions).toEqual({ en: '/videos/e02/en.vtt' })
+    expect(e02!.poster).toBe('/videos/e02/poster.jpg')
+    // E03 is finished too (rebuilt on Stability AI and Luma Ray 2, because Nova Canvas and Reel reached end of life).
+    expect(e03!.chapters!.map((c) => c.label)).toEqual([
+      'Pictures from words',
+      'A good image prompt',
+      'Choosing the right edit',
+      'Video is a job',
+    ])
+    expect(e03!.chapters!.map((c) => c.t)).toEqual([0, 239, 366, 589])
+    expect(e03!.videos).toEqual({ en: '/videos/e03/en.mp4' })
+    expect(e03!.captions).toEqual({ en: '/videos/e03/en.vtt' })
+    expect(e03!.poster).toBe('/videos/e03/poster.jpg')
+    expect(e03!.check?.answer).toBe('Outpainting.')
+    // E04 is finished too.
+    expect(e04!.chapters!.map((c) => c.t)).toEqual([0, 174, 383, 631])
+    expect(e04!.videos).toEqual({ en: '/videos/e04/en.mp4' })
+    expect(e04!.captions).toEqual({ en: '/videos/e04/en.vtt' })
+    expect(e04!.poster).toBe('/videos/e04/poster.jpg')
+    // E05 is the last episode, and finished too.
+    expect(e05!.chapters!.map((c) => c.label)).toEqual([
+      'From console to code',
+      'A small Lambda app',
+      'Streaming, logs and cost',
+      "What's next",
+    ])
+    expect(e05!.chapters!.map((c) => c.t)).toEqual([0, 228, 429, 641])
+    expect(e05!.videos).toEqual({ en: '/videos/e05/en.mp4' })
+    expect(e05!.captions).toEqual({ en: '/videos/e05/en.vtt' })
+    expect(e05!.poster).toBe('/videos/e05/poster.jpg')
+    // One lab for the whole course: no episode carries a labId, and the lab belongs to no single episode.
+    expect(courseData.episodes.filter((m) => m.labId)).toHaveLength(0)
+    expect(courseData.labs.every((l) => l.episodeId === undefined)).toBe(true)
+    expect(courseData.labs.some((l) => (l.parts ?? []).some((p) => p.untested) && l.steps.some((s) => s.code))).toBe(
+      true,
+    )
+    // Step text is plain text: prompts and code belong in step.code, cautions in step.caution.
+    expect(
+      courseData.labs.every((l) => l.steps.every((s) => !s.detail.includes('`') && !s.detail.includes('**'))),
+    ).toBe(true)
     for (const q of courseData.quizzes) expect(q.questions).toHaveLength(3)
     // One placeholder quiz per episode, plus the final.
     expect(courseData.quizzes.filter((q) => q.episodeId !== 'final').map((q) => q.episodeId)).toEqual([1, 2, 3, 4, 5])
-    // Every episode has a length; only E01 has video files so far (the rest show "Video coming soon").
+    // Every episode has a length and a video file.
     for (const e of courseData.episodes) {
-      expect(Object.keys(e.videos)).toHaveLength(e.id === 1 ? 1 : 0)
+      expect(Object.keys(e.videos)).toHaveLength(1)
       expect(e.durationSec).toBeGreaterThan(0)
     }
-    // E01 has its measured length (16:16); the rest show the catalog target as approximate.
+    // All five episodes have their measured lengths (16:16, 16:58, 14:14, 15:16, 14:52): none is a catalog target.
     expect(courseData.episodes[0]!.durationSec).toBe(976)
-    expect(courseData.episodes.map((e) => Boolean(e.durationApprox))).toEqual([false, true, true, true, true])
+    expect(courseData.episodes[1]!.durationSec).toBe(1018)
+    expect(courseData.episodes[2]!.durationSec).toBe(854)
+    expect(courseData.episodes[3]!.durationSec).toBe(916)
+    expect(courseData.episodes[4]!.durationSec).toBe(892)
+    expect(courseData.episodes.map((e) => Boolean(e.durationApprox))).toEqual([false, false, false, false, false])
   })
 
   it('rejects a dangling lab reference', () => {
     const data = cloneData()
     data.episodes[0]!.labId = 'missing-lab'
     expect(validateCourseData(data).join('\n')).toMatch(/unknown lab "missing-lab"/)
+  })
+
+  it('checks the parts of a lab', () => {
+    const data = cloneData()
+    const lab = data.labs[0]!
+    expect(lab.parts).toHaveLength(4)
+    expect(validateCourseData(data)).toEqual([])
+
+    lab.steps[0]!.part = 'ghost-part'
+    expect(validateCourseData(data).join('\n')).toMatch(/must name one of its parts/)
+    lab.steps[0]!.part = lab.parts![0]!.id
+
+    lab.parts![1]!.episodeId = 999
+    expect(validateCourseData(data).join('\n')).toMatch(/unknown episode 999/)
+    lab.parts![1]!.episodeId = 2
+
+    lab.parts!.push({ ...lab.parts![0]!, id: 'empty-part' })
+    expect(validateCourseData(data).join('\n')).toMatch(/Part "empty-part".*has no steps/)
+    lab.parts!.pop()
+
+    delete lab.parts
+    expect(validateCourseData(data).join('\n')).toMatch(/names a part but the lab has none/)
+  })
+
+  it('rejects a lab that names an episode which does not list it', () => {
+    const data = cloneData()
+    data.labs[0]!.episodeId = 1
+    expect(validateCourseData(data).join('\n')).toMatch(/Episode 1 does not list lab "bedrock-lab"/)
   })
 
   it('rejects duplicate ids', () => {
@@ -152,9 +231,8 @@ describe('course data', () => {
 
   it('computes counts from the data', () => {
     const data = cloneData()
-    expect(courseCounts(data)).toMatchObject({ episodes: 5, chapters: 20, labs: 2, episodeQuizzes: 5, hasFinal: true })
+    expect(courseCounts(data)).toMatchObject({ episodes: 5, chapters: 20, labs: 1, episodeQuizzes: 5, hasFinal: true })
     data.labs.pop()
-    data.episodes = data.episodes.map((m) => (m.labId === 'lab-2' ? { ...m, labId: undefined } : m))
-    expect(courseCounts(data).labs).toBe(1)
+    expect(courseCounts(data).labs).toBe(0)
   })
 })

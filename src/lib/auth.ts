@@ -1,5 +1,6 @@
 /** Demo-only accounts kept in this browser. Passwords are salted SHA-256 hashes; this is not real security. */
 import { hasWebCrypto, randomHex, sha256Hex } from './hash'
+import { clearIdToken } from './labToken'
 import { type Account, type Accounts, NAME_MAX, validateAccounts, validateSession } from './schema'
 import { readJSON, removeKey, storageKeys, writeJSON } from './storage'
 
@@ -131,4 +132,6 @@ export function signInWithProfile(profile: OAuthProfile): AuthResult {
 
 export function logout(): void {
   removeKey(storageKeys.session)
+  // The lab ID token is a bearer credential for the lab API: it must not outlive the sign-in.
+  clearIdToken()
 }

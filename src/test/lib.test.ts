@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { courseData, episodeQuizzes, finalQuiz } from '@/data'
 import * as auth from '@/lib/auth'
+import { readIdToken, saveIdToken } from '@/lib/labToken'
 import { base32Of40Bits, CERTIFICATE_ID_PATTERN, certificateId } from '@/lib/hash'
 import {
   certificateEligibility,
@@ -68,7 +69,7 @@ describe('schema', () => {
     const cleaned = validateProgress(
       {
         completedEpisodes: [1, 1, 999, 'x'],
-        labSteps: { 'lab-1': ['step-1', 'nope'], 'ghost-lab': ['step-1'] },
+        labSteps: { 'bedrock-lab': ['p1-step-1', 'nope'], 'ghost-lab': ['p1-step-1'] },
         quizzes: {
           'episode-1': { best: 3, last: 3, attempts: 2, passed: false },
           'episode-2': { best: 99, last: 1, attempts: 1, passed: true },
@@ -81,7 +82,7 @@ describe('schema', () => {
     )
     expect(cleaned).toEqual({
       completedEpisodes: [1],
-      labSteps: { 'lab-1': ['step-1'] },
+      labSteps: { 'bedrock-lab': ['p1-step-1'] },
       quizzes: {
         'episode-1': { best: 3, last: 3, attempts: 2, passed: true },
         final: { best: 1, last: 1, attempts: 1, passed: false },
@@ -142,6 +143,14 @@ describe('certificate id', () => {
 })
 
 describe('auth', () => {
+  it('logout also removes the lab ID token from sessionStorage', () => {
+    saveIdToken('id.token.value', Math.floor(Date.now() / 1000) + 3600, 'a@example.com')
+    expect(readIdToken()).not.toBeNull()
+    auth.logout()
+    expect(readIdToken()).toBeNull()
+    expect(window.sessionStorage.getItem('awb:oauth:idToken')).toBeNull()
+  })
+
   it('registers, rejects duplicates, logs in and out', async () => {
     const created = await auth.register({ ...LEARNER, email: ' Asha@Example.com ' })
     expect(created.ok).toBe(true)
@@ -285,14 +294,14 @@ describe('watch progress', () => {
 
   it('formats durations and course totals', () => {
     expect(formatDuration(420)).toBe('7:00')
-    expect(formatDuration(6016)).toBe('100:16')
-    expect(courseDuration(courseData)).toBe(6016)
+    expect(formatDuration(4656)).toBe('77:36')
+    expect(courseDuration(courseData)).toBe(4656)
     expect(spokenDuration(450)).toBe('7 minutes 30 seconds')
     // Approximate (catalog target) lengths round to whole minutes with a "≈" mark.
     expect(durationLabel(441)).toBe('7:21')
     expect(durationLabel(480, true)).toBe('≈ 8 min')
     expect(spokenDurationLabel(480, true)).toBe('about 8 minutes')
-    expect(totalDurationLabel(courseData.episodes)).toBe('≈ 100 min')
+    expect(totalDurationLabel(courseData.episodes)).toBe('77:36')
     expect(totalDurationLabel(courseData.episodes.slice(0, 1))).toBe('16:16')
   })
 

@@ -3,10 +3,10 @@ import { useRef } from 'react'
 import { Link } from 'react-router'
 import { LabServiceIcons } from '@/components/art/LabServiceIcons'
 import { Analogy } from '@/components/home/Analogy'
+import { BalanceSection } from '@/components/home/BalanceSection'
 import { CopyCommand } from '@/components/home/CopyCommand'
 import { ExploreByEpisode } from '@/components/home/ExploreByEpisode'
 import { Journey } from '@/components/home/Journey'
-import { LearningHub } from '@/components/home/LearningHub'
 import { ModelStrip } from '@/components/home/ModelStrip'
 import { HeroField } from '@/components/media/HeroField'
 import { coverFor, JOURNEY_IMAGE } from '@/components/media/covers'
@@ -180,6 +180,8 @@ export default function HomePage() {
         </Container>
       </section>
 
+      <BalanceSection startHref={startHref} />
+
       {home.journey.steps.length > 0 ? (
         <section aria-labelledby="journey-heading" className="on-ink bg-ink py-16 md:py-24">
           <Container>
@@ -261,12 +263,6 @@ export default function HomePage() {
               </Reveal>
             ))}
           </ol>
-        </Container>
-      </section>
-
-      <section aria-labelledby="learning-hub-heading" className="border-t border-border py-16 md:py-24">
-        <Container>
-          <LearningHub hub={home.hub} headingId="learning-hub-heading" />
         </Container>
       </section>
 

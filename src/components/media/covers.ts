@@ -21,11 +21,11 @@ function photo(name: string): Image {
   }
 }
 
-/** Episode cover photos, chosen for each episode's part of the restaurant analogy. */
+/** Episode cover photos, one per episode. */
 export const COVER_IMAGES: Record<CoverName, Image> = {
-  entrance: photo('cover-entrance'),
+  servers: photo('cover-servers'),
   typing: photo('cover-typing'),
-  plated: photo('cover-plated'),
+  camera: photo('cover-camera'),
   lock: photo('cover-lock'),
   code: photo('cover-code'),
 }
@@ -39,16 +39,16 @@ export const THEME_ACCENTS: Record<EpisodeTheme, Pick<Cover, 'accent' | 'edge'>>
   forest: { accent: 'bg-theme-forest', edge: 'border-theme-forest' },
 }
 
-/** The cover for an episode: its photo (the entrance when unset) and its theme accent (midnight when unset). */
+/** The cover for an episode: its photo (the servers photo when unset) and its theme accent (midnight when unset). */
 export function coverFor(episode: Pick<Episode, 'theme' | 'cover'> | undefined): Cover {
-  return { ...COVER_IMAGES[episode?.cover ?? 'entrance'], ...THEME_ACCENTS[episode?.theme ?? 'midnight'] }
+  return { ...COVER_IMAGES[episode?.cover ?? 'servers'], ...THEME_ACCENTS[episode?.theme ?? 'midnight'] }
 }
 
-/** Home "Bedrock is a restaurant" section: a working restaurant kitchen. */
-export const ANALOGY_IMAGE = photo('analogy-kitchen')
+/** Home "What Amazon Bedrock gives you" section: code on a screen (the same photo as the E05 cover). */
+export const ANALOGY_IMAGE: Image = COVER_IMAGES.code
 
-/** Home journey section: plated dishes for the dinner-idea app. */
-export const JOURNEY_IMAGE = photo('journey-plates')
+/** Home journey section: app wireframes sketched beside a phone. */
+export const JOURNEY_IMAGE = photo('journey-app')
 
 /** Labs page band: the code cover. */
 export const LABS_COVER: Cover = { ...COVER_IMAGES.code, ...THEME_ACCENTS.forest }

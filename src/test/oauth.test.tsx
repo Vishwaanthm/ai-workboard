@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as auth from '@/lib/auth'
+import { readIdToken } from '@/lib/labToken'
 import { challengeFor, finishSignIn, startSignIn } from '@/lib/oauth'
 import { getCognito } from '@/lib/oauthConfig'
 import { storageKeys } from '@/lib/storage'
@@ -115,6 +116,22 @@ describe('finishing a sign-in', () => {
     expect(init.body.get('code')).toBe('code-ok')
     expect(init.body.get('code_verifier')).toBe(verifier)
     expect(window.sessionStorage.getItem('awb:oauth:pending')).toBeNull()
+  })
+
+  it('saves the ID token for the console lab API in sessionStorage only, with its expiry and email', async () => {
+    const { state, nonce } = await begin()
+    const body = claims(nonce)
+    tokenEndpoint(body)
+    expect((await finishSignIn(`?code=code-lab-token&state=${state}`)).ok).toBe(true)
+    expect(readIdToken()).toEqual({ token: idToken(body), exp: body.exp, email: 'asha@example.com' })
+    expect(window.localStorage.length).toBe(0)
+  })
+
+  it('saves no ID token when the sign-in is refused', async () => {
+    const { state, nonce } = await begin()
+    tokenEndpoint(claims(`${nonce}x`))
+    expect((await finishSignIn(`?code=code-lab-refused&state=${state}`)).ok).toBe(false)
+    expect(readIdToken()).toBeNull()
   })
 
   it('refuses a callback whose state does not match, without calling Cognito', async () => {

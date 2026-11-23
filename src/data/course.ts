@@ -5,8 +5,8 @@
  * Source: the "Amazon Bedrock Course (vijay-ttv) - Production Catalog" (local copy: docs/catalog-v2.md).
  * Titles, "Covers" lines (summary), "Learner can" lists (outcomes), "Ends with" checks, themes, E01's
  * chapter names and E01's measured length come from the catalog, trimmed or re-cased for the UI only.
- * Still placeholder: E02 to E05 chapter names ("Chapter 1" to "Chapter 4"), requirements, resources and
- * notes. The course content itself is the videos: never write lesson notes here. To add the real
+ * E01 to E05 are finished videos (real lengths, chapter names and start times). Still placeholder:
+ * requirements, resources and notes. The course content itself is the videos: never write lesson notes here. To add the real
  * videos, follow docs/ADDING-VIDEOS.md.
  *
  * Shape (see src/data/types.ts for field-by-field docs):
@@ -14,16 +14,16 @@
  *   episodes  Episode[]   { id, number, title, summary, outcomes[], check?{question, answer}, theme?, cover?,
  *                           services?[], durationSec, durationApprox?, videos{lang: mp4}, captions{lang: vtt},
  *                           poster?, chapters?[{t?, label}], resources?[{label, href, kind}], notes?[],
- *                           labId?, quizAfter?, optional? }
+ *                           quizAfter?, optional? }
  *                         array order = course order; id is the /learn/<id> URL
  *   chapters  leave `t` out until a video gives the start times: chapters are then listed without seek times
  *
  * Rules (checked by validateCourseData in src/data/validate.ts):
  *   - episode ids and numbers are unique; chapter times (when given) fall inside the episode
- *   - every episode.labId exists in labs.ts and that lab points back to the episode
+ *   - episodes carry no labId: the course has one lab (labs.ts) whose parts follow episodes 1, 2, 4 and 5
  *   - each episode has at most one quiz in quizzes.ts, and there is at most one final
  */
-import type { Chapter, CourseInfo, Episode } from './types'
+import type { CourseInfo, Episode } from './types'
 
 /** Set to false once this file holds real content (stops the dev-console placeholder warning). */
 export const IS_PLACEHOLDER = true
@@ -37,9 +37,6 @@ export const course: CourseInfo = {
   requirements: ['Requirement 1 goes here.', 'Requirement 2 goes here.'],
   notice: 'The videos are in English first. Spanish, Hindi and Tamil may follow later.',
 }
-
-/** Placeholder chapter names until the catalog names them (no start times yet). */
-const placeholderChapters = (): Chapter[] => [1, 2, 3, 4].map((n) => ({ label: `Chapter ${n}` }))
 
 export const episodes: Episode[] = [
   {
@@ -55,7 +52,7 @@ export const episodes: Episode[] = [
     ],
     check: { question: 'Which kind of model would power document search?', answer: 'An embedding model.' },
     theme: 'glass',
-    cover: 'entrance',
+    cover: 'servers',
     services: ['bedrock'],
     // Measured length of the finished video (16:16).
     durationSec: 976,
@@ -69,7 +66,6 @@ export const episodes: Episode[] = [
       { t: 452, label: 'The console map' },
       { t: 601, label: 'The model menu' },
     ],
-    labId: 'lab-1',
   },
   {
     id: 2,
@@ -85,48 +81,43 @@ export const episodes: Episode[] = [
     theme: 'midnight',
     cover: 'typing',
     services: ['bedrock', 'nova'],
-    durationSec: 21 * 60,
-    durationApprox: true,
-    videos: {},
-    captions: {},
-    chapters: placeholderChapters(),
-    // Placeholder extras so every optional field and note kind renders somewhere.
-    resources: [
-      { label: 'Resource link goes here', href: 'https://aws.amazon.com/bedrock/', kind: 'link' },
-      { label: 'Download goes here', href: '/videos/README.txt', kind: 'download' },
-    ],
-    notes: [
-      { kind: 'p', text: 'Notes go here. This paragraph is a placeholder.' },
-      { kind: 'list', items: ['Point 1 goes here.', 'Point 2 goes here.'] },
-      { kind: 'callout', tone: 'info', title: 'Note title', text: 'An information callout goes here.' },
+    // Measured length of the finished video (16:58).
+    durationSec: 1018,
+    videos: { en: '/videos/e02/en.mp4' },
+    captions: { en: '/videos/e02/en.vtt' },
+    poster: '/videos/e02/poster.jpg',
+    // Start seconds of each "Chapter N" title card (0:44, 3:32, 7:48, 11:53); the first chapter starts at 0.
+    chapters: [
+      { t: 0, label: 'The chat playground' },
+      { t: 212, label: 'Tokens and cost' },
+      { t: 468, label: 'The dials' },
+      { t: 713, label: 'Compare and prompt habits' },
     ],
   },
   {
     id: 3,
     number: 3,
     title: 'Pictures and video',
-    summary: 'Image playground, editing, video jobs, watermark detection',
+    summary: 'Image playground, a good image prompt, edits, video jobs, who made it',
     outcomes: ['Write a good image prompt', 'Choose the right edit', 'Explain why video runs as a job'],
-    check: { question: 'Need a new background behind a product photo?', answer: 'Outpainting.' },
+    check: {
+      question: 'Your generated photo is cropped too tight and you need more background around it: which edit?',
+      answer: 'Outpainting.',
+    },
     theme: 'sunrise',
-    cover: 'plated',
-    services: ['nova', 's3'],
-    durationSec: 20 * 60,
-    durationApprox: true,
-    videos: {},
-    captions: {},
-    chapters: placeholderChapters(),
-    notes: [
-      { kind: 'steps', items: ['Step 1 goes here.', 'Step 2 goes here.'] },
-      {
-        kind: 'table',
-        caption: 'Table caption goes here',
-        columns: ['Column 1', 'Column 2'],
-        rows: [
-          ['Row 1, cell 1', 'Row 1, cell 2'],
-          ['Row 2, cell 1', 'Row 2, cell 2'],
-        ],
-      },
+    cover: 'camera',
+    services: ['bedrock', 's3'],
+    // Measured length of the finished video (14:14).
+    durationSec: 854,
+    videos: { en: '/videos/e03/en.mp4' },
+    captions: { en: '/videos/e03/en.vtt' },
+    poster: '/videos/e03/poster.jpg',
+    // Start seconds of each "Chapter N" title card (0:41, 3:59, 6:06, 9:49); the first chapter starts at 0.
+    chapters: [
+      { t: 0, label: 'Pictures from words' },
+      { t: 239, label: 'A good image prompt' },
+      { t: 366, label: 'Choosing the right edit' },
+      { t: 589, label: 'Video is a job' },
     ],
   },
   {
@@ -140,11 +131,18 @@ export const episodes: Episode[] = [
     theme: 'slate',
     cover: 'lock',
     services: ['bedrock', 'iam'],
-    durationSec: 22 * 60,
-    durationApprox: true,
-    videos: {},
-    captions: {},
-    chapters: placeholderChapters(),
+    // Measured length of the finished video (15:16).
+    durationSec: 916,
+    videos: { en: '/videos/e04/en.mp4' },
+    captions: { en: '/videos/e04/en.vtt' },
+    poster: '/videos/e04/poster.jpg',
+    // Start seconds of each "Chapter N" title card (0:38, 2:54, 6:23, 10:31); the first chapter starts at 0.
+    chapters: [
+      { t: 0, label: 'What a guardrail is' },
+      { t: 174, label: 'Harmful content and topics' },
+      { t: 383, label: 'Words, privacy and facts' },
+      { t: 631, label: 'Test it, and use it' },
+    ],
   },
   {
     id: 5,
@@ -156,15 +154,17 @@ export const episodes: Episode[] = [
     theme: 'forest',
     cover: 'code',
     services: ['lambda', 'apiGateway', 'cloudwatch', 's3'],
-    durationSec: 21 * 60,
-    durationApprox: true,
-    videos: {},
-    captions: {},
-    chapters: placeholderChapters(),
-    labId: 'lab-2',
-    notes: [
-      { kind: 'code', lang: 'text', label: 'Example code block', code: 'Code sample goes here.' },
-      { kind: 'callout', tone: 'caution', title: 'Caution title', text: 'A caution callout goes here.' },
+    // Measured length of the finished video (14:52).
+    durationSec: 892,
+    videos: { en: '/videos/e05/en.mp4' },
+    captions: { en: '/videos/e05/en.vtt' },
+    poster: '/videos/e05/poster.jpg',
+    // Start seconds of each "Chapter N" title card (0:34, 3:48, 7:09, 10:41); the first chapter starts at 0.
+    chapters: [
+      { t: 0, label: 'From console to code' },
+      { t: 228, label: 'A small Lambda app' },
+      { t: 429, label: 'Streaming, logs and cost' },
+      { t: 641, label: "What's next" },
     ],
   },
 ]

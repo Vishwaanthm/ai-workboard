@@ -36,13 +36,12 @@ async function get(url) {
  * 1280 px wide. (The Home hero is a real-time shader, not stock media.)
  */
 export const MEDIA = [
-  { kind: 'image', id: 2447944, name: 'cover-entrance' },
+  { kind: 'image', id: 8118380, name: 'cover-servers' },
   { kind: 'image', id: 1850613, name: 'cover-typing' },
-  { kind: 'image', id: 1850039, name: 'cover-plated' },
+  { kind: 'image', id: 1839998, name: 'cover-camera' },
   { kind: 'image', id: 1591018, name: 'cover-lock' },
   { kind: 'image', id: 1839406, name: 'cover-code' },
-  { kind: 'image', id: 2623071, name: 'analogy-kitchen' },
-  { kind: 'image', id: 366875, name: 'journey-plates' },
+  { kind: 'image', id: 788002, name: 'journey-app' },
 ]
 
 async function api(kind, id) {

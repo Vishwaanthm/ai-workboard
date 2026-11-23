@@ -3,12 +3,14 @@
  * (no backend, no client secret). Google, Microsoft and email/password all go through Cognito's hosted pages,
  * so this site never sees a password. Loaded only with the login pages.
  *
- * Only the identity in the ID token (email, name, expiry) is kept. The access and refresh tokens are dropped,
- * because nothing here calls a protected API. The ID token comes straight from Cognito's token endpoint over
- * TLS, which OpenID Connect accepts in place of checking its signature; its audience, nonce, type and expiry
- * are still checked below.
+ * The identity in the ID token (email, name, expiry) is kept in the account record. The access and refresh
+ * tokens are dropped. The ID token itself is also saved in sessionStorage (see labToken.ts), only so the
+ * console lab can send it to its own API, which checks it. It leaves with the tab. The ID token comes
+ * straight from Cognito's token endpoint over TLS, which OpenID Connect accepts in place of checking its
+ * signature; its audience, nonce, type and expiry are still checked below.
  */
 import type { OAuthProfile } from './auth'
+import { saveIdToken } from './labToken'
 import { callbackUrl, getCognito } from './oauthConfig'
 import { safeNext } from './redirect'
 
@@ -147,6 +149,7 @@ async function complete(search: string): Promise<SignInResult> {
     claims.exp * 1000 > Date.now() &&
     typeof claims.email === 'string'
   if (!valid) return fail(TRY_AGAIN)
+  saveIdToken(idToken as string, claims.exp as number, claims.email as string)
   return {
     ok: true,
     profile: {

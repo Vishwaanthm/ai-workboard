@@ -13,6 +13,7 @@ import {
   renderApp,
   seedLearner,
 } from './helpers'
+import { fixtureData } from './labFixtures'
 
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 1, name })
 const title = (id: number) => courseData.episodes.find((e) => e.id === id)!.title
@@ -82,7 +83,7 @@ describe('routing', () => {
 
   it('sends a guest to login and back after logging in', async () => {
     const user = userEvent.setup()
-    const { router } = renderApp('/labs/lab-1')
+    const { router } = renderApp('/labs/lab-1', fixtureData())
     await heading('Log in')
     expect(router.state.location.pathname).toBe('/login')
     expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/labs/lab-1')}`)
@@ -126,8 +127,8 @@ describe('counts come from the data', () => {
     await heading(data.course.title)
     const details = screen.getByRole('list', { name: 'Course details' })
     expect(within(details).getByText('6 videos')).toBeInTheDocument()
-    // 6016 s (E01 measured 16:16 plus four catalog targets) + 300 s, approximate while targets are in use.
-    expect(within(details).getByText('≈ 105 min in total')).toBeInTheDocument()
+    // 4956 s (E01 to E05 measured, plus the 300 s extra episode), exact because no length is a catalog target.
+    expect(within(details).getByText('82:36 in total')).toBeInTheDocument()
     expect(within(details).getByText('20 chapters')).toBeInTheDocument()
     expect(screen.getAllByText('6 episode quizzes and a final assessment').length).toBeGreaterThan(0)
   })
@@ -197,8 +198,14 @@ describe('lessons', () => {
 
   it('lists chapters without seek times for an episode that has no video yet', async () => {
     seedLearner()
-    renderApp('/learn/2')
-    await heading(title(2))
+    // All five shipped episodes are finished, so the "no video yet" case is a fixture episode.
+    const data = cloneData()
+    data.episodes.push({
+      ...extraEpisode(6),
+      chapters: [{ label: 'Chapter 1' }, { label: 'Chapter 2' }, { label: 'Chapter 3' }, { label: 'Chapter 4' }],
+    })
+    renderApp('/learn/6', data)
+    await heading('Extra episode 6')
     const guide = screen.getByRole('region', { name: 'In this episode' })
     for (const label of ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 4']) {
       expect(within(guide).getByText(label)).toBeInTheDocument()
@@ -207,7 +214,7 @@ describe('lessons', () => {
     // Static list: no seek buttons and no m:ss times.
     expect(within(guide).queryByRole('button', { name: /Chapter 1/ })).not.toBeInTheDocument()
     expect(within(guide).queryByText(/^\d+:\d{2}$/)).not.toBeInTheDocument()
-    for (const outcome of courseData.episodes[1]!.outcomes) expect(within(guide).getByText(outcome)).toBeInTheDocument()
+    expect(within(guide).getByText('Extra outcome')).toBeInTheDocument()
   })
 
   it('lists the finished episode\'s chapters under the player with their start times', async () => {
@@ -224,10 +231,12 @@ describe('lessons', () => {
 
   it('shows the catalog length as approximate until the real video length is known', async () => {
     seedLearner()
-    const a = renderApp('/learn/3')
-    await heading(title(3))
-    expect(screen.getAllByText('≈ 20 min').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('about 20 minutes').length).toBeGreaterThan(0)
+    const data = cloneData()
+    data.episodes.push({ ...extraEpisode(6), durationSec: 1260, durationApprox: true })
+    const a = renderApp('/learn/6', data)
+    await heading('Extra episode 6')
+    expect(screen.getAllByText('≈ 21 min').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('about 21 minutes').length).toBeGreaterThan(0)
     a.unmount()
     renderApp('/learn/1')
     await heading(title(1))
@@ -240,13 +249,13 @@ describe('labs', () => {
     const user = userEvent.setup()
     const success = vi.spyOn(toast, 'success')
     seedLearner()
-    const first = renderApp('/labs/lab-1')
+    const first = renderApp('/labs/lab-1', fixtureData())
     await heading('Lab 1 title')
     await user.click(screen.getByRole('checkbox', { name: /Step 1/ }))
     await user.click(screen.getByRole('checkbox', { name: /Step 2/ }))
     expect(readProgress().labSteps['lab-1']).toEqual(['step-1', 'step-2'])
     first.unmount()
-    renderApp('/labs/lab-1')
+    renderApp('/labs/lab-1', fixtureData())
     await heading('Lab 1 title')
     expect(screen.getByRole('checkbox', { name: /Step 1/ })).toBeChecked()
     await user.click(screen.getByRole('checkbox', { name: /Step 3/ }))
@@ -257,7 +266,7 @@ describe('labs', () => {
     const user = userEvent.setup()
     const success = vi.spyOn(toast, 'success')
     seedLearner()
-    renderApp('/labs/lab-2')
+    renderApp('/labs/lab-2', fixtureData())
     await heading('Lab 2 title')
     expect(screen.getByText('Untested')).toBeInTheDocument()
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -271,7 +280,7 @@ describe('labs', () => {
     const user = userEvent.setup()
     const error = vi.spyOn(toast, 'error')
     seedLearner()
-    renderApp('/labs/lab-2')
+    renderApp('/labs/lab-2', fixtureData())
     await heading('Lab 2 title')
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

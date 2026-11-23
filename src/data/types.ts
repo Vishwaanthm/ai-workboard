@@ -67,7 +67,7 @@ export interface CourseInfo {
 export type EpisodeTheme = 'glass' | 'midnight' | 'sunrise' | 'slate' | 'forest'
 
 /** Cover photos in public/media/ (see src/components/media/covers.ts and CREDITS.md). */
-export type CoverName = 'entrance' | 'typing' | 'plated' | 'lock' | 'code'
+export type CoverName = 'servers' | 'typing' | 'camera' | 'lock' | 'code'
 
 /** Video languages the course is produced in. */
 export type Lang = 'en' | 'es' | 'hi' | 'ta'
@@ -148,25 +148,51 @@ export interface LabStep {
   /** Optional warning shown as a caution callout above the step detail. */
   caution?: string
   code?: LabCode
+  /** Id of the LabPart this step belongs to. Required on every step when the lab has parts. */
+  part?: string
+}
+
+/** One highlighted section of a lab, for example the practice that goes with one episode. */
+export interface LabPart {
+  /** Unique within the lab. Used as the page anchor, so keep it stable once published. */
+  id: string
+  title: string
+  /** One sentence shown in the list of parts at the top of the lab. */
+  summary: string
+  /** The episode this part follows, when there is one. Must match an Episode id. */
+  episodeId?: number
+  /** Rough time the part takes, in minutes. */
+  minutes: number
+  /** Where the learner works: the managed training account (free) or their own AWS account. */
+  where: 'training' | 'own-account'
+  objectives: string[]
+  /** What the learner should see when this part is done. */
+  expected: string
+  /** Shows an "Untested" callout on this part. */
+  untested?: boolean
 }
 
 export interface Lab {
   /** URL slug: /labs/<id>. Stored in progress, so keep ids stable once published. */
   id: string
-  /** Must match a Episode id. */
-  episodeId: number
+  /** Optional. Set it only for a lab that belongs to one episode: it must match an Episode id, and that episode's labId must point back. */
+  episodeId?: number
   title: string
   tags: string[]
   objectives: string[]
   prerequisites: string[]
   costNote: string
   steps: LabStep[]
+  /** Optional sections. When set, every step names its part and the page lists and highlights the parts. */
+  parts?: LabPart[]
   /** What the learner should see when they are done. */
   expected: string
   /** Shows an "Untested" callout on the lab page. */
   untested?: boolean
   /** AWS services used, shown as official icons on the lab card and header. */
   services?: AwsIconName[]
+  /** Shows the "start a console lab" panel, which opens the real AWS Console as a temporary lab role. */
+  consoleLab?: 'bedrock'
 }
 
 export interface QuizQuestion {
@@ -243,9 +269,9 @@ export interface JourneyStep {
 }
 
 /** Lucide icon used for an analogy row (see src/components/home/Analogy.tsx). */
-export type AnalogyIcon = 'door' | 'menu' | 'chef' | 'dish' | 'manager' | 'kitchen'
+export type AnalogyIcon = 'api' | 'catalog' | 'models' | 'tokens' | 'guardrails' | 'build'
 
-/** One row of the course's running analogy. `meaning` is left out where the catalog gives none. */
+/** One row of the Home "What Amazon Bedrock gives you" facts. `meaning` is left out where there is none. */
 export interface AnalogyItem {
   id: string
   icon: AnalogyIcon
@@ -266,28 +292,6 @@ export interface ModelProvider {
   service?: AwsIconName
 }
 
-/** A "What's new" card in the learning hub. Without `href` the card is not a link. */
-export interface HubPost {
-  id: string
-  /** Short label such as "Article" or "Video". */
-  kind: string
-  title: string
-  text: string
-  /** ISO date (YYYY-MM-DD); shown as "TBA" when missing. */
-  date?: string
-  href?: string
-}
-
-/** An event in the learning hub. */
-export interface HubEvent {
-  id: string
-  title: string
-  /** ISO date (YYYY-MM-DD); shown as "TBA" when missing. */
-  date?: string
-  location: string
-  href?: string
-}
-
 export interface HomeSections {
   /** null hides the bar. */
   announcement: Announcement | null
@@ -296,11 +300,10 @@ export interface HomeSections {
   explore: { lede: string; snippets: EpisodeSnippet[] }
   /** Provider chips in the model strip. */
   models: { lede: string; providers: ModelProvider[] }
-  /** The running analogy section; `quote` is the catalog sentence, shown whole. */
+  /** The Bedrock facts section; `quote` is the summary sentence, shown whole. */
   analogy: { title: string; quote: string; items: AnalogyItem[] }
   /** The recurring character's project, one step per episode. */
   journey: { title: string; lede: string; steps: JourneyStep[] }
-  hub: { lede: string; cta: HomeLink; posts: HubPost[]; events: HubEvent[] }
   /** Copyable command in the closing call to action; null hides it. */
   closingCommand: { label: string; code: string } | null
 }

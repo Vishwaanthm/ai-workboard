@@ -3,6 +3,7 @@ import { labs, IS_PLACEHOLDER as labsPlaceholder } from './labs'
 import { quizzes, IS_PLACEHOLDER as quizzesPlaceholder } from './quizzes'
 import { IS_PLACEHOLDER as sitePlaceholder } from './site'
 import { IS_PLACEHOLDER as homePlaceholder } from './home'
+import { IS_PLACEHOLDER as balancePlaceholder } from './balance'
 import type { CourseData, Lab, Episode, Quiz } from './types'
 
 export type { CourseData } from './types'
@@ -17,6 +18,7 @@ const placeholderFlags: [boolean, string][] = [
   [quizzesPlaceholder, 'src/data/quizzes.ts'],
   [sitePlaceholder, 'src/data/site.ts'],
   [homePlaceholder, 'src/data/home.ts'],
+  [balancePlaceholder, 'src/data/balance.ts'],
 ]
 export const placeholderFiles: string[] = placeholderFlags.filter(([flag]) => flag).map(([, file]) => file)
 

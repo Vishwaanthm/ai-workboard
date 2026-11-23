@@ -4,13 +4,12 @@
 
 | File | Used for | Source | Author |
 | --- | --- | --- | --- |
-| cover-entrance-*.webp | E01 cover (restaurant entrance, "one door") | https://pixabay.com/photos/japan-restaurant-front-traditional-2447944/ | nilamtouch |
+| cover-servers-*.webp | E01 cover (server rack, one platform) | https://pixabay.com/photos/technology-network-storage-industry-8118380/ | cookieone |
 | cover-typing-*.webp | E02 cover (typing, talking to a model) | https://pixabay.com/photos/notebook-typing-coffee-computer-1850613/ | Pexels |
-| cover-plated-*.webp | E03 cover (a plated dish, dish photos) | https://pixabay.com/photos/bowl-dish-meal-fine-dining-gourmet-1850039/ | Pexels |
+| cover-camera-*.webp | E03 cover (a photographer with a camera, pictures) | https://pixabay.com/photos/woman-camera-photographer-road-1839998/ | Pexels |
 | cover-lock-*.webp | E04 cover (padlock on a laptop, the guardrail) | https://pixabay.com/photos/computer-security-padlock-hacker-1591018/ | TheDigitalWay |
 | cover-code-*.webp | E05 cover and Labs band (code on a screen) | https://pixabay.com/photos/code-coding-computer-data-1839406/ | Pexels |
-| analogy-kitchen-*.webp | Home "Bedrock is a restaurant" (working kitchen) | https://pixabay.com/photos/restaurant-kitchen-chefs-cooks-2623071/ | StockSnap |
-| journey-plates-*.webp | Home Priya's journey (five plated dishes) | https://pixabay.com/photos/food-dishes-meals-cuisine-soup-366875/ | 51581 |
+| journey-app-*.webp | Home app journey (app wireframes beside a phone) | https://pixabay.com/photos/ux-prototyping-design-webdesign-788002/ | Firmbee |
 
 Fetched with the Pixabay API (key from PIXABAY_API_KEY, never committed), encoded to 640 and 1280 px
 WebP; `scripts/fetch-media.mjs` lists the ids and the prep. The earlier part-*.webp covers were removed
