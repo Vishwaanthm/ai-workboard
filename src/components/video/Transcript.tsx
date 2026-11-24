@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { Lang } from '@/data/types'
 import { formatDuration } from '@/lib/watch'
 import { parseVtt, type Cue } from '@/lib/vtt'
@@ -12,24 +12,35 @@ export function Transcript({ src, lang, onSeek }: { src: string; lang: Lang; onS
     status: 'idle',
     cues: [],
   })
+  // The load status lives in a ref as well, so the effect can read it without depending on it. The state used to be
+  // a dependency: starting the load changed it, React ran the cleanup (cancelling the fetch it had just started)
+  // and the re-run stopped early, so the panel stayed on "Loading transcript." forever.
+  const statusRef = useRef<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const panelId = useId()
 
   useEffect(() => {
-    if (!open || state.status !== 'idle') return
+    if (!open || statusRef.current !== 'idle') return
     let cancelled = false
+    statusRef.current = 'loading'
     setState({ status: 'loading', cues: [] })
     fetch(src)
       .then((res) => (res.ok ? res.text() : Promise.reject(new Error(String(res.status)))))
       .then((text) => {
-        if (!cancelled) setState({ status: 'ready', cues: parseVtt(text) })
+        if (cancelled) return
+        statusRef.current = 'ready'
+        setState({ status: 'ready', cues: parseVtt(text) })
       })
       .catch(() => {
-        if (!cancelled) setState({ status: 'error', cues: [] })
+        if (cancelled) return
+        statusRef.current = 'error'
+        setState({ status: 'error', cues: [] })
       })
     return () => {
       cancelled = true
+      // A load that was interrupted (the panel was closed, or React re-ran the effect) starts again next time.
+      if (statusRef.current === 'loading') statusRef.current = 'idle'
     }
-  }, [open, src, state.status])
+  }, [open, src])
 
   return (
     <section className="rounded-panel border border-border bg-card">
