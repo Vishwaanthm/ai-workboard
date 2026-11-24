@@ -195,7 +195,7 @@ export const labs: Lab[] = [
         detail: 'Type this prompt and choose Run.',
         code: {
           lang: 'text',
-          label: 'Prompt for step 9',
+          label: 'Prompt for Part 1, step 9',
           code: 'In two sentences, explain what a foundation model is.',
         },
       },
@@ -296,7 +296,7 @@ export const labs: Lab[] = [
           'Set temperature to 0 and the maximum length back to 200. Add the stop sequence five and Run the prompt below. The answer should stop before the word five.',
         code: {
           lang: 'text',
-          label: 'Prompt for step 9',
+          label: 'Prompt for Part 2, step 9',
           code: 'Count from one to ten in words, one per line.',
         },
       },

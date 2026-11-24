@@ -161,7 +161,7 @@ export default function DashboardPage() {
       </section>
 
       <div className="mt-10 grid gap-10 lg:grid-cols-2">
-        <section aria-labelledby="quiz-heading">
+        <section>
           <h2 id="quiz-heading" className="text-[26px] leading-[1.1] md:text-[32px]">
             Quiz scores
           </h2>
