@@ -34,15 +34,16 @@ describe('course data', () => {
     expect(Object.keys(dataFiles)).toHaveLength(6)
     for (const [path, raw] of Object.entries(dataFiles)) {
       const text = raw.replace(/\r\n/g, '\n')
-      if (path === '/src/data/labs.ts') {
-        // Real labs (written 2026-11-03 from the reviewed lab draft).
+      if (path === '/src/data/labs.ts' || path === '/src/data/quizzes.ts') {
+        // Real labs (written 2026-11-03 from the reviewed lab draft) and real quizzes (written 2026-11-24 from the
+        // episode narration).
         expect(text, path).toContain('export const IS_PLACEHOLDER = false')
         continue
       }
       expect(text.trimStart().startsWith('/*\n * TODO(content)'), path).toBe(true)
       expect(text, path).toContain('export const IS_PLACEHOLDER = true')
     }
-    expect(placeholderFiles).toHaveLength(5)
+    expect(placeholderFiles).toHaveLength(4)
   })
 
   it('covers every state the pages need', () => {
@@ -125,8 +126,9 @@ describe('course data', () => {
     expect(
       courseData.labs.every((l) => l.steps.every((s) => !s.detail.includes('`') && !s.detail.includes('**'))),
     ).toBe(true)
-    for (const q of courseData.quizzes) expect(q.questions).toHaveLength(3)
-    // One placeholder quiz per episode, plus the final.
+    // 5 questions per episode quiz and 10 in the final (2 per episode), so the 80% pass mark means 4 of 5 and 8 of 10.
+    for (const q of courseData.quizzes) expect(q.questions).toHaveLength(q.episodeId === 'final' ? 10 : 5)
+    // One quiz per episode, plus the final.
     expect(courseData.quizzes.filter((q) => q.episodeId !== 'final').map((q) => q.episodeId)).toEqual([1, 2, 3, 4, 5])
     // Every episode has a length and a video file.
     for (const e of courseData.episodes) {

@@ -71,7 +71,7 @@ describe('schema', () => {
         completedEpisodes: [1, 1, 999, 'x'],
         labSteps: { 'bedrock-lab': ['p1-step-1', 'nope'], 'ghost-lab': ['p1-step-1'] },
         quizzes: {
-          'episode-1': { best: 3, last: 3, attempts: 2, passed: false },
+          'episode-1': { best: 5, last: 5, attempts: 2, passed: false },
           'episode-2': { best: 99, last: 1, attempts: 1, passed: true },
           'ghost-quiz': { best: 1, last: 1, attempts: 1, passed: true },
           final: { best: 1, last: 1, attempts: 1, passed: true },
@@ -84,7 +84,7 @@ describe('schema', () => {
       completedEpisodes: [1],
       labSteps: { 'bedrock-lab': ['p1-step-1'] },
       quizzes: {
-        'episode-1': { best: 3, last: 3, attempts: 2, passed: true },
+        'episode-1': { best: 5, last: 5, attempts: 2, passed: true },
         final: { best: 1, last: 1, attempts: 1, passed: false },
       },
       certificate: null,
@@ -194,16 +194,18 @@ describe('progress rules', () => {
 
   it('uses the default pass mark of 0.8 and honours an override', () => {
     const quiz = courseData.quizzes[0]!
-    expect(recordQuiz(emptyProgress(), quiz, 2).quizzes[quiz.id]?.passed).toBe(false)
-    expect(recordQuiz(emptyProgress(), quiz, 3).quizzes[quiz.id]?.passed).toBe(true)
+    // An episode quiz has 5 questions: 3 is 60% (fails), 4 is 80% (passes).
+    expect(quiz.questions).toHaveLength(5)
+    expect(recordQuiz(emptyProgress(), quiz, 3).quizzes[quiz.id]?.passed).toBe(false)
+    expect(recordQuiz(emptyProgress(), quiz, 4).quizzes[quiz.id]?.passed).toBe(true)
     const lenient = { ...quiz, passMark: 0.6 }
-    expect(recordQuiz(emptyProgress(), lenient, 2).quizzes[quiz.id]?.passed).toBe(true)
+    expect(recordQuiz(emptyProgress(), lenient, 3).quizzes[quiz.id]?.passed).toBe(true)
   })
 
   it('keeps the best score across attempts', () => {
     const quiz = courseData.quizzes[0]!
-    const p = recordQuiz(recordQuiz(emptyProgress(), quiz, 3), quiz, 1)
-    expect(p.quizzes[quiz.id]).toEqual({ best: 3, last: 1, attempts: 2, passed: true })
+    const p = recordQuiz(recordQuiz(emptyProgress(), quiz, 4), quiz, 1)
+    expect(p.quizzes[quiz.id]).toEqual({ best: 4, last: 1, attempts: 2, passed: true })
   })
 
   it('orders next steps: each episode, then its quiz, then the final and the certificate', () => {
@@ -211,14 +213,14 @@ describe('progress rules', () => {
     expect(nextStep(p, courseData)).toMatchObject({ kind: 'episode', episode: { id: 1 } })
     p = setEpisodeComplete(p, 1, true)
     expect(nextStep(p, courseData)).toMatchObject({ kind: 'quiz', quiz: { id: 'episode-1' } })
-    p = recordQuiz(p, courseData.quizzes[0]!, 3)
+    p = recordQuiz(p, courseData.quizzes[0]!, courseData.quizzes[0]!.questions.length)
     expect(nextStep(p, courseData)).toMatchObject({ kind: 'episode', episode: { id: 2 } })
     for (const id of [2, 3, 4, 5]) p = setEpisodeComplete(p, id, true)
     // Watching ahead does not skip a quiz: the earliest unpassed episode quiz comes first.
     expect(nextStep(p, courseData)).toMatchObject({ kind: 'quiz', quiz: { id: 'episode-2' } })
-    for (const quiz of episodeQuizzes(courseData)) p = recordQuiz(p, quiz, 3)
+    for (const quiz of episodeQuizzes(courseData)) p = recordQuiz(p, quiz, quiz.questions.length)
     expect(nextStep(p, courseData)).toMatchObject({ kind: 'final' })
-    p = recordQuiz(p, finalQuiz(courseData)!, 3)
+    p = recordQuiz(p, finalQuiz(courseData)!, finalQuiz(courseData)!.questions.length)
     expect(nextStep(p, courseData)).toEqual({ kind: 'certificate' })
   })
 
@@ -227,7 +229,7 @@ describe('progress rules', () => {
     data.episodes[4] = { ...data.episodes[4]!, optional: true }
     let p = emptyProgress()
     for (const id of [1, 2, 3, 4]) p = setEpisodeComplete(p, id, true)
-    for (const quiz of episodeQuizzes(data).filter((q) => q.episodeId !== 5)) p = recordQuiz(p, quiz, 3)
+    for (const quiz of episodeQuizzes(data).filter((q) => q.episodeId !== 5)) p = recordQuiz(p, quiz, quiz.questions.length)
     expect(nextStep(p, data)).toMatchObject({ kind: 'quiz', quiz: { id: 'episode-5' } })
   })
 

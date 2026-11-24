@@ -298,28 +298,36 @@ describe('quizzes', () => {
     await heading('E01 quiz')
     const submit = screen.getByRole('button', { name: 'Submit answers' })
     expect(submit).toBeDisabled()
+    // Answers come from the quiz data: 5 questions, pass mark 80% (4 of 5).
+    const questions = courseData.quizzes.find((q) => q.id === 'episode-1')!.questions
+    expect(questions).toHaveLength(5)
+    const right = (i: number) => questions[i]!.options[questions[i]!.answerIndex]!
+    const wrong = (i: number) => questions[i]!.options[(questions[i]!.answerIndex + 1) % questions[i]!.options.length]!
     const groups = screen.getAllByRole('group')
-    await user.click(within(groups[0]!).getByLabelText('Correct answer'))
-    await user.click(within(groups[1]!).getByLabelText('Correct answer'))
+    expect(groups).toHaveLength(5)
+    await user.click(within(groups[0]!).getByLabelText(right(0)))
+    await user.click(within(groups[1]!).getByLabelText(right(1)))
+    await user.click(within(groups[2]!).getByLabelText(right(2)))
+    await user.click(within(groups[3]!).getByLabelText(wrong(3)))
     expect(submit).toBeDisabled()
-    await user.click(within(groups[2]!).getByLabelText('Wrong answer A'))
+    await user.click(within(groups[4]!).getByLabelText(wrong(4)))
     expect(submit).toBeEnabled()
     await user.click(submit)
+    // 3 of 5 is below the pass mark.
     const result = await screen.findByRole('heading', { name: 'Not passed yet' })
     expect(result).toHaveFocus()
-    expect(readProgress().quizzes['episode-1']).toMatchObject({ best: 2, passed: false })
+    expect(readProgress().quizzes['episode-1']).toMatchObject({ best: 3, passed: false })
 
     await user.click(screen.getByRole('button', { name: 'Retake quiz' }))
-    for (const group of screen.getAllByRole('group')) {
-      await user.click(within(group).getByLabelText('Correct answer'))
-    }
+    const again = screen.getAllByRole('group')
+    for (let i = 0; i < 5; i++) await user.click(within(again[i]!).getByLabelText(right(i)))
     await user.click(screen.getByRole('button', { name: 'Submit answers' }))
     expect(await screen.findByRole('heading', { name: 'Passed' })).toBeInTheDocument()
-    expect(readProgress().quizzes['episode-1']).toMatchObject({ best: 3, attempts: 2, passed: true })
+    expect(readProgress().quizzes['episode-1']).toMatchObject({ best: 5, attempts: 2, passed: true })
   })
 
   it('locks the final until every episode quiz is passed', async () => {
-    seedLearner({ quizzes: { 'episode-1': { best: 3, last: 3, attempts: 1, passed: true } } })
+    seedLearner({ quizzes: { 'episode-1': { best: 5, last: 5, attempts: 1, passed: true } } })
     renderApp('/quiz/final')
     await heading('Final assessment')
     expect(screen.getByText('Locked until you pass every episode quiz')).toBeInTheDocument()
