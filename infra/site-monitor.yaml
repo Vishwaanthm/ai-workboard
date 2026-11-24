@@ -1,0 +1,166 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AI Workboard site availability check, run from Sydney. CloudFront alarms would have to live in us-east-1,
+  where the Organization blocks SNS and CloudFormation, so this checks the public address instead: a small
+  Lambda fetches the site every few minutes, records 1 (up) or 0 (down) as a CloudWatch metric, and an alarm
+  mails the existing alert topic when two checks in a row fail. It also catches DNS and certificate problems.
+
+Parameters:
+  SiteUrl:
+    Type: String
+    Default: https://www.fdeinaws.com/
+    AllowedPattern: '^https://[A-Za-z0-9.-]+/$'
+    ConstraintDescription: An https address ending with a slash.
+    Description: The public address of the site to check.
+  AlertTopicArn:
+    Type: String
+    AllowedPattern: '^arn:aws:sns:ap-southeast-2:[0-9]{12}:[A-Za-z0-9_-]+$'
+    Description: Existing SNS topic in Sydney that receives the alarm mail (for example the ai-workboard-labs-alerts topic).
+  CheckMinutes:
+    Type: Number
+    Default: 5
+    AllowedValues: [5, 10, 15]
+    Description: How often the check runs.
+  ActionsEnabled:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >
+      Whether the alarm sends mail. Deploy the first time with false, wait about 15 minutes until the checks
+      have reported, then update the stack with true. This avoids a false alarm while there is no data yet.
+
+Rules:
+  RegionCheck:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', 'ap-southeast-2']
+        AssertDescription: Deploy this stack in ap-southeast-2 (Sydney), next to the alert topic.
+
+Resources:
+  CheckLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-check'
+      RetentionInDays: 30
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: site-monitor}, {Key: ManagedBy, Value: cloudformation}]
+
+  CheckRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref 'AWS::AccountId'
+      Policies:
+        - PolicyName: write-own-logs-and-one-metric
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: OwnLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${CheckLogGroup.Arn}:*'
+              - Sid: OneMetricNamespace
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: AIWorkboard/Site
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: site-monitor}, {Key: ManagedBy, Value: cloudformation}]
+
+  CheckFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: CheckLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-check'
+      Description: Fetches the public site and records 1 (up) or 0 (down) as the metric AIWorkboard/Site SiteUp.
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 128
+      Timeout: 20
+      Handler: index.handler
+      Role: !GetAtt CheckRole.Arn
+      Environment:
+        Variables:
+          SITE_URL: !Ref SiteUrl
+          SITE_HOST: !Select [2, !Split ['/', !Ref SiteUrl]]
+      Code:
+        ZipFile: |
+          const { CloudWatchClient, PutMetricDataCommand } = require('@aws-sdk/client-cloudwatch');
+          const cw = new CloudWatchClient({});
+          // Up means: HTTP 200, an HTML page, and the app shell is present. No cookies, no login, no secrets.
+          async function check(url) {
+            const ctl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 10000);
+            try {
+              const res = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'user-agent': 'ai-workboard-site-monitor' } });
+              const type = res.headers.get('content-type') || '';
+              const body = await res.text();
+              const ok = res.status === 200 && type.includes('text/html') && body.includes('id="root"');
+              return { ok, status: res.status };
+            } catch (err) {
+              return { ok: false, status: 0, error: String((err && err.name) || err).slice(0, 60) };
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+          exports.handler = async () => {
+            const r = await check(process.env.SITE_URL);
+            await cw.send(new PutMetricDataCommand({
+              Namespace: 'AIWorkboard/Site',
+              MetricData: [{ MetricName: 'SiteUp', Dimensions: [{ Name: 'Site', Value: process.env.SITE_HOST }], Value: r.ok ? 1 : 0, Unit: 'Count' }],
+            }));
+            console.log(JSON.stringify({ site: process.env.SITE_HOST, up: r.ok, status: r.status, error: r.error }));
+            return { up: r.ok, status: r.status };
+          };
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: site-monitor}, {Key: ManagedBy, Value: cloudformation}]
+
+  CheckSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Runs the site availability check.
+      ScheduleExpression: !Sub 'rate(${CheckMinutes} minutes)'
+      State: ENABLED
+      Targets:
+        - Id: check
+          Arn: !GetAtt CheckFunction.Arn
+
+  CheckPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref CheckFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt CheckSchedule.Arn
+
+  SiteDownAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${AWS::StackName}-site-down'
+      AlarmDescription: The public site failed two checks in a row (not HTTP 200, not the app page, or no answer), or the checks stopped. Look at DNS, the certificate, CloudFront and the S3 bucket.
+      Namespace: AIWorkboard/Site
+      MetricName: SiteUp
+      Dimensions:
+        - Name: Site
+          Value: !Select [2, !Split ['/', !Ref SiteUrl]]
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      ActionsEnabled: !Ref ActionsEnabled
+      AlarmActions: [!Ref AlertTopicArn]
+      OKActions: [!Ref AlertTopicArn]
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: site-monitor}, {Key: ManagedBy, Value: cloudformation}]
+
+Outputs:
+  CheckFunctionName:
+    Value: !Ref CheckFunction
+  AlarmName:
+    Value: !Ref SiteDownAlarm

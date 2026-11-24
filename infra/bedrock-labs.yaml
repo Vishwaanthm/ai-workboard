@@ -32,9 +32,9 @@ Parameters:
   DevUrl:
     Type: String
     Default: http://localhost:5173/
-    Description: Local development address, with a trailing slash. Allowed to call the API from the browser.
-    AllowedPattern: '^http://localhost:[0-9]+/$'
-    ConstraintDescription: Must look like http://localhost:5173/
+    Description: Local development address, with a trailing slash. Allowed to call the API from the browser. Leave empty in production to keep localhost out of the CORS list.
+    AllowedPattern: '^(http://localhost:[0-9]+/)?$'
+    ConstraintDescription: Empty, or look like http://localhost:5173/
   ExtraSiteUrl:
     Type: String
     Default: ''
@@ -150,6 +150,7 @@ Parameters:
 
 Conditions:
   HasExtraSiteUrl: !Not [!Equals [!Ref ExtraSiteUrl, '']]
+  HasDevUrl: !Not [!Equals [!Ref DevUrl, '']]
   HasHaiku: !Equals [!Ref ModelSet, 'nova-haiku']
   HasReservedConcurrency: !Not [!Equals [!Ref LambdaReservedConcurrency, '-1']]
   HasBudget: !Equals [!Ref CreateBudget, 'true']
@@ -181,6 +182,9 @@ Resources:
         Enabled: true
       SSESpecification:
         SSEEnabled: true
+      # Point-in-time recovery: restore to any second in the last 35 days (a few cents a month at this size).
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
 
   SessionFnLogGroup:
@@ -790,7 +794,10 @@ Resources:
       CorsConfiguration:
         AllowOrigins:
           - !Join ['', [!Select [0, !Split ['/', !Ref SiteUrl]], '//', !Select [2, !Split ['/', !Ref SiteUrl]]]]
-          - !Join ['', [!Select [0, !Split ['/', !Ref DevUrl]], '//', !Select [2, !Split ['/', !Ref DevUrl]]]]
+          - !If
+            - HasDevUrl
+            - !Join ['', [!Select [0, !Split ['/', !Ref DevUrl]], '//', !Select [2, !Split ['/', !Ref DevUrl]]]]
+            - !Ref 'AWS::NoValue'
           - !If
             - HasExtraSiteUrl
             - !Join ['', [!Select [0, !Split ['/', !Ref ExtraSiteUrl]], '//', !Select [2, !Split ['/', !Ref ExtraSiteUrl]]]]
