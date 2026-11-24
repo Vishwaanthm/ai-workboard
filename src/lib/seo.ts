@@ -11,7 +11,7 @@ export const INDEXABLE_PATHS = ['/', '/course', '/labs'] as const
 
 /** Shown for Home and for every page without its own text; index.html carries the same words for crawlers that do not run scripts. */
 export const DEFAULT_DESCRIPTION =
-  'Learn Amazon Bedrock hands-on: five video lessons (about 100 minutes in all) and guided labs in a real AWS console, made for beginners. A course from AI Workboard.'
+  'Learn Amazon Bedrock hands-on: five video lessons and guided labs in a real AWS console, made for beginners. A course from AI Workboard.'
 
 /** The picture used when a link to the site is shared (public/og-image.png, 1200 by 630). */
 export const OG_IMAGE_PATH = '/og-image.png'
