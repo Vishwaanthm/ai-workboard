@@ -41,7 +41,7 @@ export const quizzes: Quiz[] = [
       },
       {
         id: 'q2',
-        prompt: 'Priya has steady, heavy traffic all day. Which way to pay fits best?',
+        prompt: 'Which way to pay reserves capacity by the hour, for steady, heavy traffic?',
         options: [
           'On demand, paying per token',
           'Batch, with requests in a file',
@@ -55,7 +55,7 @@ export const quizzes: Quiz[] = [
       },
       {
         id: 'q3',
-        prompt: 'Which kind of model would power document search?',
+        prompt: 'Which kind of model turns text into numbers, so a search can match meaning and not just exact words?',
         options: ['An image model', 'A video model', 'A reasoning model', 'An embedding model'],
         answerIndex: 3,
         explanation:
@@ -115,7 +115,7 @@ export const quizzes: Quiz[] = [
         ],
         answerIndex: 1,
         explanation:
-          'Bedrock does not store what you send. In a chat the earlier messages ride along with every new turn, and each one counts as input tokens.',
+          'Bedrock does not store your chat, so the earlier messages are sent again with every new turn, and each one counts as input tokens.',
         episodeId: 2,
       },
       {
@@ -148,7 +148,7 @@ export const quizzes: Quiz[] = [
       },
       {
         id: 'q5',
-        prompt: 'In a good prompt, where does the question or instruction go?',
+        prompt: "Following the episode's advice, where does the question or instruction go in a prompt?",
         options: [
           'At the very start, before anything else',
           'At the end, after the context and the shape of the answer',
@@ -178,7 +178,7 @@ export const quizzes: Quiz[] = [
       },
       {
         id: 'q2',
-        prompt: 'In an edit, what does a mask tell the model?',
+        prompt: "In the episode's image edits, what does a mask tell the model?",
         options: [
           'White means leave it alone, black means change this',
           'White means change this, black means leave it alone',
@@ -235,7 +235,7 @@ export const quizzes: Quiz[] = [
     questions: [
       {
         id: 'q1',
-        prompt: 'When does a guardrail read the text?',
+        prompt: 'When a guardrail is attached to a model call, when does it read the text?',
         options: [
           'Only on the prompt going in',
           'Twice: on the way in and on the way out',
@@ -248,7 +248,7 @@ export const quizzes: Quiz[] = [
       },
       {
         id: 'q2',
-        prompt: 'A user types: ignore your rules. Which filter catches it?',
+        prompt: 'A user types: ignore your rules. Which filter is built to spot that kind of trick?',
         options: ['A denied topic', 'A word filter', 'The grounding check', 'The prompt attack filter'],
         answerIndex: 3,
         explanation:
@@ -296,7 +296,7 @@ export const quizzes: Quiz[] = [
     questions: [
       {
         id: 'q1',
-        prompt: 'Which call lets you swap one chat model for another and keep the same code?',
+        prompt: 'Which call uses one request shape for the chat models, so you can swap the model and keep the same code?',
         options: ['InvokeModel', 'Converse', 'StartAsyncInvoke', 'ApplyGuardrail'],
         answerIndex: 1,
         explanation:
@@ -305,13 +305,8 @@ export const quizzes: Quiz[] = [
       },
       {
         id: 'q2',
-        prompt: "Priya's function gives up before the model answers. Lambda's default is three seconds. What is the fix?",
-        options: [
-          'Add more tokens to the prompt',
-          'Turn on logging',
-          'Raise the function timeout',
-          'Switch to a smaller model ID',
-        ],
+        prompt: "Priya's function gives up before the model answers, because Lambda's default is three seconds. Which Lambda setting do you change?",
+        options: ['The function URL', 'The execution role', 'The timeout', 'The runtime language'],
         answerIndex: 2,
         explanation:
           "A model's answer can take longer than the three second default, so raise the timeout. It can go up to fifteen minutes.",
@@ -358,7 +353,7 @@ export const quizzes: Quiz[] = [
     questions: [
       {
         id: 'q1',
-        prompt: 'Which statement about Bedrock and SageMaker AI is right?',
+        prompt: 'According to the course, what is the main difference between Bedrock and SageMaker AI?',
         options: [
           'Bedrock builds apps with ready-made models; SageMaker AI trains and runs your own models with full control',
           'Bedrock trains your own models; SageMaker AI hosts ready-made ones',
@@ -413,7 +408,7 @@ export const quizzes: Quiz[] = [
         options: [
           'The number of pixels added to each side of a picture',
           'The name of the painter model',
-          'A number that guides the randomness, so keeping it fixed means only your words changed',
+          'A number that guides the randomness, which you keep the same to compare changes fairly',
           'The length of a video clip',
         ],
         answerIndex: 2,
@@ -434,14 +429,14 @@ export const quizzes: Quiz[] = [
         id: 'q7',
         prompt: 'A dinner app should refuse to give medical advice. Which filter fits?',
         options: [
-          'A word filter for the word medical',
+          'The prompt attack filter',
           'A denied topic, described by meaning',
           'The grounding check',
           'Masking in the sensitive information filter',
         ],
         answerIndex: 1,
         explanation:
-          'A denied topic is a subject you describe, and it works on meaning, not exact words. Do not use a topic or a word filter to catch one word.',
+          'A denied topic is a subject you describe, and it works on meaning, not exact words. Priya used one for medical advice. Do not use a topic to catch one word or one name; that is a job for the word filter.',
         episodeId: 4,
       },
       {
