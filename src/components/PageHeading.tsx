@@ -1,13 +1,16 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
+import { applyPageMeta } from '@/lib/seo'
 import { cn } from '@/lib/utils'
 
 let firstLocationSeen = false
 
-export function useDocumentTitle(title: string): void {
+/** Sets the tab title, plus the page's canonical link and (for non-public pages) the noindex flag. */
+export function useDocumentTitle(title: string, pathname: string): void {
   useEffect(() => {
     document.title = `${title} | AI Workboard`
-  }, [title])
+    applyPageMeta(document, pathname)
+  }, [title, pathname])
 }
 
 /**
@@ -25,8 +28,8 @@ export function PageHeading({
   className?: string
 }) {
   const ref = useRef<HTMLHeadingElement>(null)
-  const { key, hash } = useLocation()
-  useDocumentTitle(title)
+  const { key, hash, pathname } = useLocation()
+  useDocumentTitle(title, pathname)
   useEffect(() => {
     if (!firstLocationSeen) {
       firstLocationSeen = true

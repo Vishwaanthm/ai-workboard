@@ -1,0 +1,11 @@
+User-agent: *
+Disallow: /auth/
+Disallow: /dashboard
+Disallow: /learn/
+Disallow: /quiz/
+Disallow: /certificate
+Disallow: /labs/
+Disallow: /login
+Disallow: /register
+
+Sitemap: https://www.fdeinaws.com/sitemap.xml

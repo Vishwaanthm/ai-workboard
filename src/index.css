@@ -348,6 +348,14 @@
 }
 
 @layer components {
+  /* While a lazy page is still loading, its short skeleton leaves the footer sitting in view; the real page then
+     pushes it far down, which counted as a large layout shift. Keep the footer's space but hide it until the page
+     arrives (a hidden element does not count as shifting). The skeleton is the only direct child of main marked
+     aria-busy. */
+  main:has(> [aria-busy='true']) ~ footer {
+    visibility: hidden;
+  }
+
   /* Inline and standalone text links: always underlined, link colour, thicker underline on hover. */
   .link {
     color: var(--color-link);
