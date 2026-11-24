@@ -62,6 +62,22 @@ Every Lambda response carries `Content-Type: application/json`, `Cache-Control: 
 `Referrer-Policy: no-referrer`. The Lambda adds no CORS headers: the HTTP API CORS setting in the stack does that
 and answers the preflight.
 
+## Enrolling learners
+
+Only learners in the `REQUIRED_GROUP` group (default `lab-learners`) can start a lab. The group is the admin's
+decision, because a lab gives the learner a temporary role in the AWS account, and open sign-up cannot grant it.
+With the AWS CLI signed in to the account that holds the learner pool:
+
+```
+node scripts/lab-enrollment.mjs enroll learner@example.com   # the learner must have signed in once
+node scripts/lab-enrollment.mjs list                         # who is enrolled
+node scripts/lab-enrollment.mjs remove learner@example.com   # stops new sessions; a running one ends on time
+```
+
+Add `--dry-run` to print the AWS command instead of running it. After enrolment the learner must **sign in
+again**, because the group travels in the sign-in token. To let every signed-in learner start labs instead, set the
+stack parameter `RequiredLearnerGroup` to empty; that removes the gate for anyone who can register.
+
 ## Session rules
 
 - One logical session is 3600 s per learner. A repeat click inside the live window mints a fresh link and never
