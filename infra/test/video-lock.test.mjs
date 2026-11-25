@@ -45,8 +45,12 @@ describe('site.yaml video lock', () => {
     expect(s.ContentSecurityPolicy.ContentSecurityPolicy).toContain("object-src 'none'")
     const custom = Object.fromEntries(headers.CustomHeadersConfig.Items.map((i) => [i.Header, i.Value]))
     expect(custom['Permissions-Policy']).toMatch(/camera=\(\).*microphone=\(\).*geolocation=\(\)/)
-    const csp = custom['Content-Security-Policy-Report-Only'] ?? custom['Content-Security-Policy']
+    // The full policy is enforced (not report-only) and nothing is left in the report-only header.
+    expect(custom['Content-Security-Policy-Report-Only']).toBeUndefined()
+    const csp = s.ContentSecurityPolicy.ContentSecurityPolicy
     expect(csp).toContain("default-src 'self'")
+    expect(csp).toContain('https://*.auth.ap-southeast-2.amazoncognito.com')
+    expect(csp).toContain('https://*.execute-api.ap-southeast-2.amazonaws.com')
     expect(csp).toContain("script-src 'self';")
     expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline|script-src[^;]*\*/)
     expect(csp).toContain("frame-ancestors 'none'")

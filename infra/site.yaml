@@ -25,7 +25,9 @@ Parameters:
     Default: ''
     Description: API Gateway host (VideoApiDomain output of ai-workboard-video) that hands out the pass at /video-access. Needed while VideoLock is enabled.
 
-# Fail closed: clearing either value can no longer unlock the videos by accident.
+# Fail closed: clearing either value can no longer unlock the videos by accident. CloudFormation checks this rule
+# when an update RUNS (a change-set preview can still look fine), refuses it, and rolls back with the lock in place.
+# Tested on a scratch stack on 2026-11-25.
 Rules:
   VideoLockNeedsItsSettings:
     RuleCondition: !Equals [!Ref VideoLock, enabled]
@@ -76,10 +78,11 @@ Resources:
 
   # Browser security headers added to every response: HTTPS only for a year (HSTS), no content-type
   # guessing, a safe referrer policy, no framing of the site by other sites (clickjacking), no plugins and
-  # a locked-down permissions policy. The site never uses frames, workers or third-party scripts.
-  # The full content security policy is sent in report-only mode first (Content-Security-Policy-Report-Only);
-  # it is moved to the enforced header once a full test shows the browser reporting no violations.
-  # connect-src: the site itself, the Cognito sign-in domain, and the lab API (API Gateway).
+  # a locked-down permissions policy. The site never uses frames, workers or third-party scripts, so the
+  # content security policy allows only its own files. It was run in report-only mode first and showed no
+  # violations across public pages, sign-in, lessons (playback, captions, transcript), quizzes, the dashboard,
+  # the certificate and a real lab start. connect-src: the site itself, the Cognito sign-in domain, and the lab
+  # API (API Gateway). style-src needs 'unsafe-inline' because the interface sets inline styles.
   SecurityHeadersPolicy:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
@@ -101,15 +104,12 @@ Resources:
             FrameOption: DENY
             Override: true
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.execute-api.ap-southeast-2.amazonaws.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
             Override: true
         CustomHeadersConfig:
           Items:
             - Header: Permissions-Policy
               Value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-              Override: true
-            - Header: Content-Security-Policy-Report-Only
-              Value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.execute-api.ap-southeast-2.amazonaws.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
               Override: true
 
   SiteOac:
