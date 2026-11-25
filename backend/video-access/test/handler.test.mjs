@@ -81,10 +81,39 @@ describe('video access pass', () => {
     expect(res.headers['cache-control']).toBe('no-store')
   })
 
-  it('uses a three hour pass when no lifetime is set', async () => {
+  it('uses a one hour pass when no lifetime is set', async () => {
     const { TTL_SECONDS: _ignored, ...env } = ENV
     const res = await run(eventWith(learner({ 'cognito:groups': ['lab-learners'] })), env)
-    expect(JSON.parse(res.body).expiresIn).toBe(10800)
+    expect(JSON.parse(res.body).expiresIn).toBe(3600)
+  })
+})
+
+describe('clearing the pass (Log out)', () => {
+  // The signing key must never be touched: clearing needs no sign-in and signs nothing.
+  const clearRun = (event) =>
+    makeHandler({ env: ENV, now: () => NOW, key: async () => { throw new Error('the key must not be read') } })(event)
+
+  it('expires all three pass cookies without any sign-in claims', async () => {
+    const res = await clearRun({ rawPath: '/video-access/clear' })
+    expect(res.statusCode).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({ ok: true })
+    expect(res.cookies.map((c) => c.split('=')[0]).sort()).toEqual(['CloudFront-Key-Pair-Id', 'CloudFront-Policy', 'CloudFront-Signature'])
+    for (const cookie of res.cookies) {
+      expect(cookie.split(';')[0].endsWith('=')).toBe(true) // empty value
+      expect(cookie).toContain('; Path=/videos')
+      expect(cookie).toContain('; Max-Age=0')
+      expect(cookie).toContain('; Secure')
+      expect(cookie).toContain('; HttpOnly')
+      expect(cookie).not.toMatch(/Domain=/i)
+    }
+    expect(res.headers['cache-control']).toBe('no-store')
+  })
+
+  it('also works for a signed-in learner, and is not triggered by the pass path itself', async () => {
+    const withClaims = { rawPath: '/video-access/clear', ...eventWith(learner({ 'cognito:groups': ['lab-learners'] })) }
+    expect((await clearRun(withClaims)).cookies.every((c) => c.includes('Max-Age=0'))).toBe(true)
+    const pass = await run({ rawPath: '/video-access', ...eventWith(learner({ 'cognito:groups': ['lab-learners'] })) })
+    expect(pass.cookies.every((c) => c.includes('Max-Age=7200'))).toBe(true)
   })
 })
 

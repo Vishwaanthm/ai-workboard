@@ -5,6 +5,7 @@ import type { CourseData, Quiz } from '@/data/types'
 import * as auth from '@/lib/auth'
 import { certificateId } from '@/lib/hash'
 import { signOutUrl } from '@/lib/oauthConfig'
+import { clearVideoPass } from '@/lib/videoAccess'
 import * as rules from '@/lib/progress'
 import * as watchRules from '@/lib/watch'
 import {
@@ -175,6 +176,9 @@ export function AppStateProvider({ children, data = courseData }: { children: Re
   const finishAuth = useCallback(() => setAuthInProgress(false), [])
 
   const logout = useCallback(() => {
+    // Take this browser's video pass away too (a no-op unless the videos are locked), so the next person on a
+    // shared computer cannot watch on it.
+    clearVideoPass()
     // An OAuth learner also leaves Cognito's own session, so the next sign-in asks again.
     const cognitoSignOut = user?.provider === 'cognito' ? signOutUrl() : null
     auth.logout()

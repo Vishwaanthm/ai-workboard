@@ -15,25 +15,52 @@ export function videoGateOn(): boolean {
   return import.meta.env.VITE_VIDEO_GATE === 'true'
 }
 
-export async function requestVideoAccess(fetchFn: typeof fetch = fetch, nowMs: number = Date.now()): Promise<VideoAccess> {
-  if (!videoGateOn()) return 'ready'
+/** The answer to a pass request, and (when granted) how many seconds the pass lasts. */
+export interface VideoPass {
+  state: VideoAccess
+  expiresInSec: number
+}
+
+export async function requestVideoAccess(fetchFn: typeof fetch = fetch, nowMs: number = Date.now()): Promise<VideoPass> {
+  const answer = (state: VideoAccess, expiresInSec = 0): VideoPass => ({ state, expiresInSec })
+  if (!videoGateOn()) return answer('ready')
   const saved = readIdToken(nowMs)
-  if (!saved) return 'sign-in'
+  if (!saved) return answer('sign-in')
   try {
     const res = await fetchFn(asset('/video-access') ?? '/video-access', {
       method: 'POST',
       headers: { Authorization: `Bearer ${saved.token}` },
       credentials: 'same-origin',
     })
-    if (res.status === 401) return 'sign-in'
-    const type = res.headers.get('content-type') ?? ''
-    // Until the server side is switched on this path answers with the site's own page, and nothing is locked yet.
-    if (!type.includes('application/json')) return res.ok ? 'ready' : 'error'
+    if (res.status === 401) return answer('sign-in')
+    // Anything but the pass service's own JSON answer (for example the site's page) is a failure, never a pass.
+    if (!(res.headers.get('content-type') ?? '').includes('application/json')) return answer('error')
     const body: unknown = await res.json()
-    const { ok, code } = (typeof body === 'object' && body !== null ? body : {}) as { ok?: unknown; code?: unknown }
-    if (ok === true) return 'ready'
-    return code === 'not_enrolled' ? 'not-enrolled' : 'error'
+    const { ok, code, expiresIn } = (typeof body === 'object' && body !== null ? body : {}) as {
+      ok?: unknown
+      code?: unknown
+      expiresIn?: unknown
+    }
+    if (ok === true) return answer('ready', typeof expiresIn === 'number' && expiresIn > 0 ? expiresIn : 0)
+    return answer(code === 'not_enrolled' ? 'not-enrolled' : 'error')
   } catch {
-    return 'error'
+    return answer('error')
+  }
+}
+
+/**
+ * Best effort: asks the server to expire this browser's pass cookies. Log out calls it, so the next person on a
+ * shared computer cannot watch on the previous learner's pass. keepalive lets it finish while the page leaves.
+ */
+export function clearVideoPass(fetchFn: typeof fetch = fetch): void {
+  if (!videoGateOn()) return
+  try {
+    void fetchFn(asset('/video-access/clear') ?? '/video-access/clear', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+    }).catch(() => undefined)
+  } catch {
+    // Nothing more to do: the pass also expires on its own.
   }
 }

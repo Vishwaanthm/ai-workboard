@@ -17,9 +17,14 @@ const MESSAGES: Record<Exclude<VideoAccess, 'ready'>, { title: string; text: str
   error: { title: 'The video could not be prepared', text: 'Check your connection and try again.' },
 }
 
+/** Ask for a fresh pass once this share of the current pass has gone, and retry a failed renewal after this long. */
+const RENEW_AT = 0.6
+const RETRY_MS = 60_000
+
 /**
- * Shows its children (the video player) only once the site has given this browser a pass for /videos.
- * When the build does not lock the videos (no VITE_VIDEO_GATE) it renders the children straight away.
+ * Shows its children (the video player) only once the site has given this browser a pass for /videos, and keeps
+ * the pass fresh while the lesson stays open. When the build does not lock the videos (no VITE_VIDEO_GATE) it
+ * renders the children straight away.
  */
 export function VideoAccessGate({ children }: { children: ReactNode }) {
   const { logout } = useAppState()
@@ -29,11 +34,34 @@ export function VideoAccessGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!videoGateOn()) return
     let cancelled = false
-    void requestVideoAccess().then((next) => {
-      if (!cancelled) setState(next)
-    })
+    let timer: number | undefined
+    let passEndsAt = 0
+    const ask = async () => {
+      const pass = await requestVideoAccess()
+      if (cancelled) return
+      if (pass.state === 'ready') {
+        setState('ready')
+        if (pass.expiresInSec > 0) {
+          passEndsAt = Date.now() + pass.expiresInSec * 1000
+          timer = window.setTimeout(() => void ask(), pass.expiresInSec * 1000 * RENEW_AT)
+        }
+        return
+      }
+      // A renewal that fails must not cut off a video that still has pass time left: wait for the pass to run out
+      // (and try again in the meantime when it was only a hiccup).
+      const left = passEndsAt - Date.now()
+      if (left <= 0) {
+        setState(pass.state)
+      } else if (pass.state === 'error') {
+        timer = window.setTimeout(() => void ask(), Math.min(RETRY_MS, left))
+      } else {
+        timer = window.setTimeout(() => setState(pass.state), left)
+      }
+    }
+    void ask()
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
     }
   }, [attempt])
 

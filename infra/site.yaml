@@ -11,19 +11,34 @@ Parameters:
     Default: ''
     Description: ACM certificate ARN in us-east-1 that covers DomainName. Required when DomainName is set.
 
+  VideoLock:
+    Type: String
+    Default: enabled
+    AllowedValues: [enabled, disabled]
+    Description: enabled locks /videos/* behind a signed pass and needs the two settings below. disabled serves the videos openly (a new account with no video stack yet, or a deliberate unlock). Leaving a setting empty while enabled is refused.
   VideoKeyGroupId:
     Type: String
     Default: ''
-    Description: CloudFront key group (VideoKeyGroupId output of ai-workboard-video). With VideoApiDomain, makes /videos/* need a signed pass.
+    Description: CloudFront key group (VideoKeyGroupId output of ai-workboard-video). Needed while VideoLock is enabled.
   VideoApiDomain:
     Type: String
     Default: ''
-    Description: API Gateway host (VideoApiDomain output of ai-workboard-video) that hands out the pass at /video-access.
+    Description: API Gateway host (VideoApiDomain output of ai-workboard-video) that hands out the pass at /video-access. Needed while VideoLock is enabled.
+
+# Fail closed: clearing either value can no longer unlock the videos by accident.
+Rules:
+  VideoLockNeedsItsSettings:
+    RuleCondition: !Equals [!Ref VideoLock, enabled]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref VideoKeyGroupId, '']]
+        AssertDescription: VideoKeyGroupId is required while VideoLock is enabled. Set VideoLock to disabled to unlock the videos on purpose.
+      - Assert: !Not [!Equals [!Ref VideoApiDomain, '']]
+        AssertDescription: VideoApiDomain is required while VideoLock is enabled. Set VideoLock to disabled to unlock the videos on purpose.
 
 Conditions:
   HasAlias: !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
-  # Both values set: lock /videos/* behind a signed cookie and route /video-access to the pass API.
-  HasVideoGate: !And [!Not [!Equals [!Ref VideoKeyGroupId, '']], !Not [!Equals [!Ref VideoApiDomain, '']]]
+  # Lock /videos/* behind a signed cookie and route /video-access* to the pass API.
+  HasVideoGate: !Equals [!Ref VideoLock, enabled]
 
 Resources:
   SiteBucket:
@@ -60,14 +75,17 @@ Resources:
           Value: ai-workboard
 
   # Browser security headers added to every response: HTTPS only for a year (HSTS), no content-type
-  # guessing, and a safe referrer policy. No frame or content-security rules here on purpose, so the
-  # sign-in redirects and the lab links keep working.
+  # guessing, a safe referrer policy, no framing of the site by other sites (clickjacking), no plugins and
+  # a locked-down permissions policy. The site never uses frames, workers or third-party scripts.
+  # The full content security policy is sent in report-only mode first (Content-Security-Policy-Report-Only);
+  # it is moved to the enforced header once a full test shows the browser reporting no violations.
+  # connect-src: the site itself, the Cognito sign-in domain, and the lab API (API Gateway).
   SecurityHeadersPolicy:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub ai-workboard-${AWS::AccountId}-security-headers
-        Comment: HSTS, nosniff and referrer policy for the AI Workboard site
+        Comment: HSTS, nosniff, referrer, framing and content security headers for the AI Workboard site
         SecurityHeadersConfig:
           StrictTransportSecurity:
             AccessControlMaxAgeSec: 31536000
@@ -79,6 +97,20 @@ Resources:
           ReferrerPolicy:
             ReferrerPolicy: strict-origin-when-cross-origin
             Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+            Override: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+              Override: true
+            - Header: Content-Security-Policy-Report-Only
+              Value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.execute-api.ap-southeast-2.amazonaws.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+              Override: true
 
   SiteOac:
     Type: AWS::CloudFront::OriginAccessControl
@@ -130,7 +162,8 @@ Resources:
               ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
               TrustedKeyGroups:
                 - !Ref VideoKeyGroupId
-            - PathPattern: /video-access
+            # /video-access (get a pass) and /video-access/clear (Log out).
+            - PathPattern: /video-access*
               TargetOriginId: video-access-api
               ViewerProtocolPolicy: redirect-to-https
               AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]

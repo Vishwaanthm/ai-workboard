@@ -1,6 +1,7 @@
 // Hands a signed-in, enrolled learner a CloudFront signed-cookie pass for the lesson videos (/videos/*).
 // POST /video-access behind an API Gateway JWT authorizer (Cognito ID token). Plain CommonJS with no
 // dependencies, so the same text runs inline in infra/video-access.yaml (a test keeps the two identical).
+// POST /video-access/clear needs no sign-in: it only expires the caller's own pass cookies (used by Log out).
 // A denial is HTTP 200 {ok:false}: CloudFront turns 403 and 404 into index.html for the single-page site.
 const { createSign } = require('node:crypto')
 const b64 = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/=/g, '_').replace(/\//g, '~')
@@ -22,12 +23,16 @@ const loadKey = async () => {
   const out = await new SecretsManagerClient({}).send(new GetSecretValueCommand({ SecretId: process.env.SECRET_ARN }))
   return (cachedKey = out.SecretString)
 }
+const COOKIES = ['CloudFront-Policy', 'CloudFront-Signature', 'CloudFront-Key-Pair-Id']
 exports.makeHandler = (deps) => async (event) => {
   const env = deps.env
+  if ((event?.rawPath || '').endsWith('/clear')) {
+    return reply(200, { ok: true }, COOKIES.map((n) => `${n}=; Path=/videos; Secure; HttpOnly; SameSite=Lax; Max-Age=0`))
+  }
   const c = event?.requestContext?.authorizer?.jwt?.claims
   if (!c || c.token_use !== 'id' || !c.sub) return reply(401, { ok: false, code: 'unauthorized' })
   if (env.REQUIRED_GROUP && !groupsOf(c).includes(env.REQUIRED_GROUP)) return reply(200, { ok: false, code: 'not_enrolled' })
-  const ttl = Number(env.TTL_SECONDS) || 10800
+  const ttl = Number(env.TTL_SECONDS) || 3600
   const policy = JSON.stringify({
     Statement: [
       {

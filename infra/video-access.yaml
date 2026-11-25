@@ -25,7 +25,13 @@ Parameters:
   RequiredLearnerGroup:
     Type: String
     Default: lab-learners
-    Description: Cognito group a learner must be in to watch. Open sign-up cannot grant it. Empty lets every signed-in learner watch.
+    AllowedPattern: '^[A-Za-z0-9_.+=,@-]{1,128}$'
+    Description: Cognito group a learner must be in to watch. Open sign-up cannot grant it. Cannot be empty.
+  AllowEverySignedInLearner:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+    Description: Set to true to let every signed-in learner watch, ignoring the group. Anyone can register, so leave it false unless that is intended.
   PublicKeyPem:
     Type: String
     Description: The RSA public key (PEM, -----BEGIN PUBLIC KEY-----) that CloudFront uses to check the pass.
@@ -35,10 +41,13 @@ Parameters:
     Description: The Secrets Manager secret that holds the matching private key (PEM).
   PassLifetimeSeconds:
     Type: Number
-    Default: 10800
+    Default: 3600
     MinValue: 900
     MaxValue: 43200
-    Description: How long one pass lasts. The lesson page asks for a new one each time a lesson opens.
+    Description: How long one pass lasts. The lesson page asks for a new one when a lesson opens and renews it while a learner watches.
+
+Conditions:
+  AllowEveryone: !Equals [!Ref AllowEverySignedInLearner, 'true']
 
 Resources:
   VideoPublicKey:
@@ -112,7 +121,7 @@ Resources:
           SECRET_ARN: !Ref SigningKeySecretArn
           KEY_PAIR_ID: !Ref VideoPublicKey
           SITE_HOST: !Ref SiteHost
-          REQUIRED_GROUP: !Ref RequiredLearnerGroup
+          REQUIRED_GROUP: !If [AllowEveryone, '', !Ref RequiredLearnerGroup]
           TTL_SECONDS: !Ref PassLifetimeSeconds
       # Same text as backend/video-access/index.cjs (a test checks they match).
       Code:
@@ -120,6 +129,7 @@ Resources:
           // Hands a signed-in, enrolled learner a CloudFront signed-cookie pass for the lesson videos (/videos/*).
           // POST /video-access behind an API Gateway JWT authorizer (Cognito ID token). Plain CommonJS with no
           // dependencies, so the same text runs inline in infra/video-access.yaml (a test keeps the two identical).
+          // POST /video-access/clear needs no sign-in: it only expires the caller's own pass cookies (used by Log out).
           // A denial is HTTP 200 {ok:false}: CloudFront turns 403 and 404 into index.html for the single-page site.
           const { createSign } = require('node:crypto')
           const b64 = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/=/g, '_').replace(/\//g, '~')
@@ -141,12 +151,16 @@ Resources:
             const out = await new SecretsManagerClient({}).send(new GetSecretValueCommand({ SecretId: process.env.SECRET_ARN }))
             return (cachedKey = out.SecretString)
           }
+          const COOKIES = ['CloudFront-Policy', 'CloudFront-Signature', 'CloudFront-Key-Pair-Id']
           exports.makeHandler = (deps) => async (event) => {
             const env = deps.env
+            if ((event?.rawPath || '').endsWith('/clear')) {
+              return reply(200, { ok: true }, COOKIES.map((n) => `${n}=; Path=/videos; Secure; HttpOnly; SameSite=Lax; Max-Age=0`))
+            }
             const c = event?.requestContext?.authorizer?.jwt?.claims
             if (!c || c.token_use !== 'id' || !c.sub) return reply(401, { ok: false, code: 'unauthorized' })
             if (env.REQUIRED_GROUP && !groupsOf(c).includes(env.REQUIRED_GROUP)) return reply(200, { ok: false, code: 'not_enrolled' })
-            const ttl = Number(env.TTL_SECONDS) || 10800
+            const ttl = Number(env.TTL_SECONDS) || 3600
             const policy = JSON.stringify({
               Statement: [
                 {
@@ -213,9 +227,19 @@ Resources:
       AuthorizerId: !Ref JwtAuthorizer
       Target: !Sub integrations/${Integration}
 
+  # Log out calls this to expire the learner's pass cookies. No sign-in is needed: it only clears the caller's own
+  # cookies and signs nothing, and the token may already be gone when the learner logs out.
+  ClearRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /video-access/clear
+      AuthorizationType: NONE
+      Target: !Sub integrations/${Integration}
+
   Stage:
     Type: AWS::ApiGatewayV2::Stage
-    DependsOn: PassRoute
+    DependsOn: [PassRoute, ClearRoute]
     Properties:
       ApiId: !Ref HttpApi
       StageName: $default
@@ -234,6 +258,14 @@ Resources:
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/POST/video-access
+
+  InvokePermissionClear:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PassFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/POST/video-access/clear
 
 Outputs:
   VideoKeyGroupId:
