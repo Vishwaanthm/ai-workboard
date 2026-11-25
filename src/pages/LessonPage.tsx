@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Callout } from '@/components/ui/callout'
 import { Progress } from '@/components/ui/progress'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
+import { VideoAccessGate } from '@/components/video/VideoAccessGate'
 import { VideoPlayer } from '@/components/video/VideoPlayer'
 import { firstLesson, getLab, isOptionalEpisode, parseEpisodeId, quizAfterEpisode } from '@/data'
 import { useAppState } from '@/context/useAppState'
@@ -132,7 +133,9 @@ export default function LessonPage() {
 
             <div className="mt-6">
               {hasVideo(episode) ? (
-                <VideoPlayer key={episode.id} episode={episode} next={next} />
+                <VideoAccessGate key={episode.id}>
+                  <VideoPlayer episode={episode} next={next} />
+                </VideoAccessGate>
               ) : (
                 <VideoPlaceholder title={episode.title} cover={cover} />
               )}

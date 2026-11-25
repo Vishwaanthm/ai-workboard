@@ -1,0 +1,246 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AI Workboard video protection - CloudFront signing key plus a small API that gives signed-in, enrolled learners a signed-cookie pass for /videos/*.
+
+# How it fits together (see docs in backend/video-access):
+#   1. The site stack (site.yaml) makes /videos/* require a signed cookie from this key group, and sends /video-access to this API.
+#   2. The lesson page POSTs /video-access with the learner's Cognito ID token. The API checks the token and the learner group,
+#      then the function signs three cookies with the private key from Secrets Manager.
+#   3. The browser sends those cookies with every video, caption and poster request until the pass expires.
+# The private key is created outside CloudFormation (openssl) and stored in Secrets Manager; only its ARN is passed here.
+
+Parameters:
+  UserPoolId:
+    Type: String
+    AllowedPattern: '^[a-z0-9-]+_[A-Za-z0-9]+$'
+    Description: The learner pool (UserPoolId output of the ai-workboard-auth stack).
+  UserPoolClientId:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9]{10,40}$'
+    Description: The pool's web client (ClientId output of the ai-workboard-auth stack). Only ID tokens issued to it are accepted.
+  SiteHost:
+    Type: String
+    Default: www.fdeinaws.com
+    AllowedPattern: '^[a-z0-9.-]+$'
+    Description: The public host name of the site. The pass is valid only for https://<SiteHost>/videos/*.
+  RequiredLearnerGroup:
+    Type: String
+    Default: lab-learners
+    Description: Cognito group a learner must be in to watch. Open sign-up cannot grant it. Empty lets every signed-in learner watch.
+  PublicKeyPem:
+    Type: String
+    Description: The RSA public key (PEM, -----BEGIN PUBLIC KEY-----) that CloudFront uses to check the pass.
+  SigningKeySecretArn:
+    Type: String
+    AllowedPattern: '^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$'
+    Description: The Secrets Manager secret that holds the matching private key (PEM).
+  PassLifetimeSeconds:
+    Type: Number
+    Default: 10800
+    MinValue: 900
+    MaxValue: 43200
+    Description: How long one pass lasts. The lesson page asks for a new one each time a lesson opens.
+
+Resources:
+  VideoPublicKey:
+    Type: AWS::CloudFront::PublicKey
+    Properties:
+      PublicKeyConfig:
+        CallerReference: !Sub ${AWS::StackName}-video-key-1
+        Name: !Sub ${AWS::StackName}-video-key
+        Comment: Checks the signed cookies for /videos/*
+        EncodedKey: !Ref PublicKeyPem
+
+  VideoKeyGroup:
+    Type: AWS::CloudFront::KeyGroup
+    Properties:
+      KeyGroupConfig:
+        Name: !Sub ${AWS::StackName}-video-key-group
+        Comment: Keys allowed to sign passes for /videos/*
+        Items:
+          - !Ref VideoPublicKey
+
+  PassFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-pass
+      RetentionInDays: 30
+
+  PassFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pass-function
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${PassFunctionLogGroup.Arn}:*
+              - Sid: ReadSigningKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SigningKeySecretArn
+      Tags:
+        - { Key: Project, Value: ai-workboard }
+        - { Key: Component, Value: video-access }
+
+  PassFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: PassFunctionLogGroup
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-pass
+      Description: Signs the CloudFront cookies that let an enrolled learner watch the lesson videos.
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 10
+      Role: !GetAtt PassFunctionRole.Arn
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref PassFunctionLogGroup
+      Environment:
+        Variables:
+          SECRET_ARN: !Ref SigningKeySecretArn
+          KEY_PAIR_ID: !Ref VideoPublicKey
+          SITE_HOST: !Ref SiteHost
+          REQUIRED_GROUP: !Ref RequiredLearnerGroup
+          TTL_SECONDS: !Ref PassLifetimeSeconds
+      # Same text as backend/video-access/index.cjs (a test checks they match).
+      Code:
+        ZipFile: |
+          // Hands a signed-in, enrolled learner a CloudFront signed-cookie pass for the lesson videos (/videos/*).
+          // POST /video-access behind an API Gateway JWT authorizer (Cognito ID token). Plain CommonJS with no
+          // dependencies, so the same text runs inline in infra/video-access.yaml (a test keeps the two identical).
+          // A denial is HTTP 200 {ok:false}: CloudFront turns 403 and 404 into index.html for the single-page site.
+          const { createSign } = require('node:crypto')
+          const b64 = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/=/g, '_').replace(/\//g, '~')
+          const groupsOf = (c) => {
+            const g = c['cognito:groups']
+            if (Array.isArray(g)) return g
+            return typeof g === 'string' ? g.replace(/^\[|\]$/g, '').split(/[\s,]+/).filter(Boolean) : []
+          }
+          const reply = (statusCode, body, cookies) => ({
+            statusCode,
+            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+            cookies,
+            body: JSON.stringify(body),
+          })
+          let cachedKey
+          const loadKey = async () => {
+            if (cachedKey) return cachedKey
+            const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager')
+            const out = await new SecretsManagerClient({}).send(new GetSecretValueCommand({ SecretId: process.env.SECRET_ARN }))
+            return (cachedKey = out.SecretString)
+          }
+          exports.makeHandler = (deps) => async (event) => {
+            const env = deps.env
+            const c = event?.requestContext?.authorizer?.jwt?.claims
+            if (!c || c.token_use !== 'id' || !c.sub) return reply(401, { ok: false, code: 'unauthorized' })
+            if (env.REQUIRED_GROUP && !groupsOf(c).includes(env.REQUIRED_GROUP)) return reply(200, { ok: false, code: 'not_enrolled' })
+            const ttl = Number(env.TTL_SECONDS) || 10800
+            const policy = JSON.stringify({
+              Statement: [
+                {
+                  Resource: `https://${env.SITE_HOST}/videos/*`,
+                  Condition: { DateLessThan: { 'AWS:EpochTime': Math.floor(deps.now() / 1000) + ttl } },
+                },
+              ],
+            })
+            const sig = createSign('RSA-SHA1').update(policy).sign(await deps.key())
+            const attrs = `; Path=/videos; Secure; HttpOnly; SameSite=Lax; Max-Age=${ttl}`
+            return reply(
+              200,
+              { ok: true, expiresIn: ttl },
+              [
+                `CloudFront-Policy=${b64(policy)}${attrs}`,
+                `CloudFront-Signature=${b64(sig)}${attrs}`,
+                `CloudFront-Key-Pair-Id=${env.KEY_PAIR_ID}${attrs}`,
+              ],
+            )
+          }
+          exports.handler = exports.makeHandler({ env: process.env, now: Date.now, key: loadKey })
+      Tags:
+        - { Key: Project, Value: ai-workboard }
+        - { Key: Component, Value: video-access }
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub ${AWS::StackName}-api
+      Description: Gives enrolled learners a signed-cookie pass for the lesson videos. Reached through the site's own domain.
+      ProtocolType: HTTP
+      Tags:
+        Project: ai-workboard
+        Component: video-access
+
+  # The site sends the Cognito ID token (it carries the audience; the access token does not).
+  JwtAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref HttpApi
+      Name: !Sub ${AWS::StackName}-cognito
+      AuthorizerType: JWT
+      IdentitySource:
+        - $request.header.Authorization
+      JwtConfiguration:
+        Issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}
+        Audience:
+          - !Ref UserPoolClientId
+
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt PassFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  PassRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /video-access
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub integrations/${Integration}
+
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: PassRoute
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 40
+      Tags:
+        Project: ai-workboard
+        Component: video-access
+
+  InvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PassFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/POST/video-access
+
+Outputs:
+  VideoKeyGroupId:
+    Description: Pass to the site stack as VideoKeyGroupId.
+    Value: !Ref VideoKeyGroup
+  VideoPublicKeyId:
+    Value: !Ref VideoPublicKey
+  VideoApiDomain:
+    Description: Pass to the site stack as VideoApiDomain.
+    Value: !Sub ${HttpApi}.execute-api.${AWS::Region}.amazonaws.com

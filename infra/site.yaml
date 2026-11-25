@@ -11,8 +11,19 @@ Parameters:
     Default: ''
     Description: ACM certificate ARN in us-east-1 that covers DomainName. Required when DomainName is set.
 
+  VideoKeyGroupId:
+    Type: String
+    Default: ''
+    Description: CloudFront key group (VideoKeyGroupId output of ai-workboard-video). With VideoApiDomain, makes /videos/* need a signed pass.
+  VideoApiDomain:
+    Type: String
+    Default: ''
+    Description: API Gateway host (VideoApiDomain output of ai-workboard-video) that hands out the pass at /video-access.
+
 Conditions:
   HasAlias: !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
+  # Both values set: lock /videos/* behind a signed cookie and route /video-access to the pass API.
+  HasVideoGate: !And [!Not [!Equals [!Ref VideoKeyGroupId, '']], !Not [!Equals [!Ref VideoApiDomain, '']]]
 
 Resources:
   SiteBucket:
@@ -95,6 +106,40 @@ Resources:
             OriginAccessControlId: !GetAtt SiteOac.Id
             S3OriginConfig:
               OriginAccessIdentity: ''
+          - !If
+            - HasVideoGate
+            - Id: video-access-api
+              DomainName: !Ref VideoApiDomain
+              CustomOriginConfig:
+                HTTPSPort: 443
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+            - !Ref 'AWS::NoValue'
+        # Videos, captions and posters are only served to a browser that holds a signed pass. The pass comes from
+        # POST /video-access (a small API that checks the Cognito sign-in and the learner group), and it is sent
+        # as three cookies the Lambda sets for the path /videos, so the same-origin video URLs need no change.
+        CacheBehaviors: !If
+          - HasVideoGate
+          - - PathPattern: /videos/*
+              TargetOriginId: s3-ai-workboard
+              ViewerProtocolPolicy: redirect-to-https
+              Compress: false
+              AllowedMethods: [GET, HEAD]
+              CachedMethods: [GET, HEAD]
+              CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+              ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+              TrustedKeyGroups:
+                - !Ref VideoKeyGroupId
+            - PathPattern: /video-access
+              TargetOriginId: video-access-api
+              ViewerProtocolPolicy: redirect-to-https
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+              CachedMethods: [GET, HEAD]
+              # Managed policies: CachingDisabled, and AllViewerExceptHostHeader (forwards Authorization).
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+              ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          - !Ref 'AWS::NoValue'
         DefaultCacheBehavior:
           TargetOriginId: s3-ai-workboard
           ViewerProtocolPolicy: redirect-to-https
