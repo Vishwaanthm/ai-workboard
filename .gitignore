@@ -10,3 +10,11 @@ docs/
 PLAN.md
 PLAN-PHASE2.md
 PLAN-REVIEW-LOG.md
+
+# End-to-end test credentials, output and generated files (never commit these)
+scripts/e2e/.creds/
+scripts/e2e/out/
+scripts/e2e/shots/
+scripts/e2e/quizzes.json
+__pycache__/
+*.pyc

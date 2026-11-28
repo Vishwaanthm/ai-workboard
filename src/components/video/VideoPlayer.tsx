@@ -210,6 +210,10 @@ export function VideoPlayer({ episode, next }: { episode: Episode; next?: Episod
           src={asset(src)}
           poster={asset(episode.poster)}
           controls
+          // Watch-only: hides the browser's "Download" menu item and the right-click "Save video as".
+          // This is a courtesy, not protection: the real lock is the signed video pass (see VideoAccessGate).
+          controlsList="nodownload"
+          onContextMenu={(e) => e.preventDefault()}
           preload="metadata"
           playsInline
           crossOrigin={external ? 'anonymous' : undefined}

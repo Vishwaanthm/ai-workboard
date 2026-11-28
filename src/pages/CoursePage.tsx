@@ -317,16 +317,18 @@ export default function CoursePage() {
               </Accordion>
             </Reveal>
 
-            <section aria-labelledby="before-heading" className="mt-16">
-              <h2 id="before-heading" className="text-[30px] leading-[1.05] md:text-[40px]">
-                Before you start
-              </h2>
-              <ul className="mt-5 flex list-disc flex-col gap-2 pl-6 marker:text-progress">
-                {data.course.requirements.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </section>
+            {data.course.requirements.length > 0 ? (
+              <section aria-labelledby="before-heading" className="mt-16">
+                <h2 id="before-heading" className="text-[30px] leading-[1.05] md:text-[40px]">
+                  Before you start
+                </h2>
+                <ul className="mt-5 flex list-disc flex-col gap-2 pl-6 marker:text-progress">
+                  {data.course.requirements.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
             <section
               aria-labelledby="instructor-heading"
@@ -345,7 +347,7 @@ export default function CoursePage() {
                 <p className="mt-1 font-semibold">
                   {data.course.instructor}, {data.course.instructorOrg}
                 </p>
-                <p className="mt-1 max-w-[60ch] text-on-ink-muted">{site.instructorBio}</p>
+                {site.instructorBio ? <p className="mt-1 max-w-[60ch] text-on-ink-muted">{site.instructorBio}</p> : null}
               </div>
             </section>
           </div>

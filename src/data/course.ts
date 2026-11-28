@@ -31,10 +31,11 @@ export const IS_PLACEHOLDER = true
 export const course: CourseInfo = {
   title: 'Amazon Bedrock for Beginners',
   level: 'Beginner',
-  summary: '5 course videos, about 100 minutes in total. Each video runs 20 to 25 minutes, split into 4 chapters.',
+  // The five videos run 16:16, 16:58, 14:14, 15:16 and 14:52 (77:36 in all). Update this line if a video changes.
+  summary: '5 course videos, about 78 minutes in total. Each video runs 14 to 17 minutes, split into 4 chapters.',
   instructor: 'Vishwaanth',
   instructorOrg: 'AI Workboard',
-  requirements: ['Requirement 1 goes here.', 'Requirement 2 goes here.'],
+  requirements: [],
   notice: 'The videos are in English first. Spanish, Hindi and Tamil may follow later.',
 }
 

@@ -82,14 +82,7 @@ describe('announcement bar', () => {
     )
     expect(container).toBeEmptyDOMElement()
   })
-
-  it('sits above the header on every page', async () => {
-    renderApp('/labs')
-    await screen.findByRole('heading', { level: 1 })
-    const bar = screen.getByRole('region', { name: 'Announcement' })
-    const header = screen.getByRole('banner')
-    expect(bar.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
+  // "Sits above the header on every page" needs a sample announcement: see home-sample-copy.test.tsx.
 })
 
 describe('header mega-menu', () => {
@@ -192,47 +185,7 @@ describe('header mega-menu', () => {
   })
 })
 
-describe('explore by episode tabs', () => {
-  it('uses a roving tabindex and moves with the arrow, Home and End keys', async () => {
-    const user = userEvent.setup()
-    renderApp('/')
-    await screen.findByRole('heading', { level: 1, name: HOME_HEADING })
-    const tablist = screen.getByRole('tablist', { name: 'Course episodes' })
-    const tabs = within(tablist).getAllByRole('tab')
-    expect(tabs).toHaveLength(courseData.episodes.length)
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
-    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1'])
-
-    tabs[0]!.focus()
-    await user.keyboard('{ArrowRight}')
-    expect(tabs[1]).toHaveFocus()
-    expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
-    expect(tabs[0]).toHaveAttribute('tabindex', '-1')
-    expect(tabs[1]).toHaveAttribute('tabindex', '0')
-
-    const panel = screen.getByRole('tabpanel')
-    expect(panel).toHaveAttribute('aria-labelledby', tabs[1]!.id)
-    const episode = courseData.episodes[1]!
-    expect(within(panel).getByRole('heading', { level: 3, name: episode.title })).toBeInTheDocument()
-    expect(within(panel).getByText(episode.summary)).toBeInTheDocument()
-    for (const outcome of episode.outcomes) expect(within(panel).getByText(outcome)).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: 'Go to E02' })).toHaveAttribute('href', '/course#episode-2')
-    expect(within(panel).getByRole('button', { name: /^Copy: / })).toBeInTheDocument()
-
-    await user.keyboard('{End}')
-    expect(tabs[4]).toHaveFocus()
-    expect(tabs[4]).toHaveAttribute('aria-selected', 'true')
-    await user.keyboard('{ArrowRight}')
-    expect(tabs[0]).toHaveFocus()
-    await user.keyboard('{ArrowLeft}')
-    expect(tabs[4]).toHaveFocus()
-    await user.keyboard('{Home}')
-    expect(tabs[0]).toHaveFocus()
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
-    // Only the selected panel is shown.
-    expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  })
-})
+// The "Explore by episode" tab keyboard test needs sample code snippets: see home-sample-copy.test.tsx.
 
 describe('model provider strip', () => {
   it('scrolls with a hidden duplicate track when motion is allowed', () => {

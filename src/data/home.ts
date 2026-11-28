@@ -27,29 +27,23 @@ import type { HomeSections } from './types'
 export const IS_PLACEHOLDER = true
 
 export const home: HomeSections = {
-  announcement: {
-    id: 'placeholder-1',
-    text: 'Announcement text goes here.',
-    link: { label: 'Announcement link', href: '/course' },
-  },
+  // Blank on purpose, like the live site: an empty announcement, menu line, intro or snippet list is simply not shown.
+  // Fill a value in to show it.
+  announcement: null,
   learnMenu: {
-    labs: 'Labs menu line goes here.',
-    dashboard: 'Dashboard menu line goes here.',
-    certificate: 'Certificate menu line goes here.',
+    labs: '',
+    dashboard: '',
+    certificate: '',
   },
   explore: {
-    lede: 'Explore by episode intro goes here. One sentence.',
-    snippets: [1, 2, 3, 4, 5].map((episodeId) => ({
-      episodeId,
-      label: `e0${episodeId}-snippet.txt`,
-      lang: 'text' as const,
-      code: `E0${episodeId} snippet goes here.\nReplace it in src/data/home.ts.`,
-    })),
+    lede: '',
+    snippets: [],
   },
   models: {
-    lede: 'Model strip intro goes here. One sentence.',
+    lede: '',
     providers: [
-      { name: 'Amazon', models: ['Nova Canvas', 'Nova Reel'], service: 'nova' },
+      // Nova Canvas and Nova Reel were retired on 30 September 2026 (episode 3), so the strip names the text models.
+      { name: 'Amazon', models: ['Nova Micro', 'Nova Lite', 'Nova Pro'], service: 'nova' },
       { name: 'Anthropic', mark: 'anthropic' },
       { name: 'Meta', mark: 'meta' },
       { name: 'Mistral', mark: 'mistral' },
@@ -93,5 +87,5 @@ export const home: HomeSections = {
       { episodeId: 5, text: 'Ships it with Lambda and logging' },
     ],
   },
-  closingCommand: { label: 'Command', code: 'command goes here' },
+  closingCommand: null,
 }

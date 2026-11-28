@@ -32,13 +32,44 @@ Parameters:
     Default: 'false'
     AllowedValues: ['false', 'true']
     Description: Set to true to let every signed-in learner watch, ignoring the group. Anyone can register, so leave it false unless that is intended.
+  # Signing keys. A CloudFront public key cannot be edited in place, so a key can only be added or removed, never changed.
+  # There are two slots, A and B, each with a public key and a secret that holds the matching private key. Both public keys
+  # sit in the key group, so a pass signed by either is accepted; ActiveSlot says which one the function signs with. To rotate:
+  # put the new key in the empty slot, switch ActiveSlot to it, and empty the old slot once its passes have expired
+  # (see scripts/release/README.md). A slot is empty when its public key parameter is empty.
   PublicKeyPem:
     Type: String
-    Description: The RSA public key (PEM, -----BEGIN PUBLIC KEY-----) that CloudFront uses to check the pass.
+    Default: ''
+    Description: Slot A. The RSA public key (PEM, -----BEGIN PUBLIC KEY-----) that CloudFront uses to check passes. Empty = slot A unused.
   SigningKeySecretArn:
     Type: String
-    AllowedPattern: '^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$'
-    Description: The Secrets Manager secret that holds the matching private key (PEM).
+    Default: ''
+    AllowedPattern: '^(arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+)?$'
+    Description: Slot A. The Secrets Manager secret that holds the matching private key (PEM).
+  KeyLabelA:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(-[a-z0-9]{1,12})?$'
+    Description: Leave empty for the original key. Whenever slot A gets a NEW key after having been emptied, give it a label never used before (-2, -3...), because CloudFront key names and references must be new.
+  NextPublicKeyPem:
+    Type: String
+    Default: ''
+    Description: Slot B. A second RSA public key (PEM). Empty = slot B unused.
+  NextSigningKeySecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+)?$'
+    Description: Slot B. The Secrets Manager secret that holds the matching private key (PEM).
+  KeyLabelB:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(-[a-z0-9]{1,12})?$'
+    Description: Label for slot B's key (empty the first time, then -2, -3... each time slot B gets a new key after having been emptied).
+  ActiveSlot:
+    Type: String
+    Default: A
+    AllowedValues: ['A', 'B']
+    Description: Which slot's private key signs new passes. Passes signed by the other slot stay valid until they expire, as long as that slot's public key is still set.
   PassLifetimeSeconds:
     Type: Number
     Default: 3600
@@ -48,16 +79,68 @@ Parameters:
 
 Conditions:
   AllowEveryone: !Equals [!Ref AllowEverySignedInLearner, 'true']
+  HasKeyA: !Not [!Equals [!Ref PublicKeyPem, '']]
+  HasKeyB: !Not [!Equals [!Ref NextPublicKeyPem, '']]
+  ActiveIsB: !Equals [!Ref ActiveSlot, 'B']
+
+# Fails closed, and fails the update when it RUNS (rules are not checked when a change set is only previewed): the active
+# slot must have both its public key and its secret, and no slot may be half set.
+Rules:
+  ActiveSlotIsComplete:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref ActiveSlot, 'A']
+            - !Not [!Equals [!Ref PublicKeyPem, '']]
+            - !Not [!Equals [!Ref SigningKeySecretArn, '']]
+          - !And
+            - !Equals [!Ref ActiveSlot, 'B']
+            - !Not [!Equals [!Ref NextPublicKeyPem, '']]
+            - !Not [!Equals [!Ref NextSigningKeySecretArn, '']]
+        AssertDescription: The active slot needs both its public key and its private-key secret.
+  SlotAIsNotHalfSet:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref PublicKeyPem, '']
+            - !Equals [!Ref SigningKeySecretArn, '']
+          - !And
+            - !Not [!Equals [!Ref PublicKeyPem, '']]
+            - !Not [!Equals [!Ref SigningKeySecretArn, '']]
+        AssertDescription: Slot A needs both PublicKeyPem and SigningKeySecretArn, or neither.
+  SlotBIsNotHalfSet:
+    Assertions:
+      - Assert: !Or
+          - !And
+            - !Equals [!Ref NextPublicKeyPem, '']
+            - !Equals [!Ref NextSigningKeySecretArn, '']
+          - !And
+            - !Not [!Equals [!Ref NextPublicKeyPem, '']]
+            - !Not [!Equals [!Ref NextSigningKeySecretArn, '']]
+        AssertDescription: Slot B needs both NextPublicKeyPem and NextSigningKeySecretArn, or neither.
 
 Resources:
+  # Slot A. With KeyLabelA empty the name and reference are exactly what the first deployment created.
   VideoPublicKey:
     Type: AWS::CloudFront::PublicKey
+    Condition: HasKeyA
     Properties:
       PublicKeyConfig:
-        CallerReference: !Sub ${AWS::StackName}-video-key-1
-        Name: !Sub ${AWS::StackName}-video-key
+        CallerReference: !Sub ${AWS::StackName}-video-key-1${KeyLabelA}
+        Name: !Sub ${AWS::StackName}-video-key${KeyLabelA}
         Comment: Checks the signed cookies for /videos/*
         EncodedKey: !Ref PublicKeyPem
+
+  # Slot B.
+  VideoPublicKeyB:
+    Type: AWS::CloudFront::PublicKey
+    Condition: HasKeyB
+    Properties:
+      PublicKeyConfig:
+        CallerReference: !Sub ${AWS::StackName}-video-key-b${KeyLabelB}
+        Name: !Sub ${AWS::StackName}-video-key-b${KeyLabelB}
+        Comment: Checks the signed cookies for /videos/* (slot B)
+        EncodedKey: !Ref NextPublicKeyPem
 
   VideoKeyGroup:
     Type: AWS::CloudFront::KeyGroup
@@ -66,7 +149,8 @@ Resources:
         Name: !Sub ${AWS::StackName}-video-key-group
         Comment: Keys allowed to sign passes for /videos/*
         Items:
-          - !Ref VideoPublicKey
+          - !If [HasKeyA, !Ref VideoPublicKey, !Ref 'AWS::NoValue']
+          - !If [HasKeyB, !Ref VideoPublicKeyB, !Ref 'AWS::NoValue']
 
   PassFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -96,7 +180,9 @@ Resources:
               - Sid: ReadSigningKey
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
-                Resource: !Ref SigningKeySecretArn
+                Resource:
+                  - !If [HasKeyA, !Ref SigningKeySecretArn, !Ref 'AWS::NoValue']
+                  - !If [HasKeyB, !Ref NextSigningKeySecretArn, !Ref 'AWS::NoValue']
       Tags:
         - { Key: Project, Value: ai-workboard }
         - { Key: Component, Value: video-access }
@@ -118,8 +204,8 @@ Resources:
         LogGroup: !Ref PassFunctionLogGroup
       Environment:
         Variables:
-          SECRET_ARN: !Ref SigningKeySecretArn
-          KEY_PAIR_ID: !Ref VideoPublicKey
+          SECRET_ARN: !If [ActiveIsB, !Ref NextSigningKeySecretArn, !Ref SigningKeySecretArn]
+          KEY_PAIR_ID: !If [ActiveIsB, !Ref VideoPublicKeyB, !Ref VideoPublicKey]
           SITE_HOST: !Ref SiteHost
           REQUIRED_GROUP: !If [AllowEveryone, '', !Ref RequiredLearnerGroup]
           TTL_SECONDS: !Ref PassLifetimeSeconds
@@ -272,7 +358,8 @@ Outputs:
     Description: Pass to the site stack as VideoKeyGroupId.
     Value: !Ref VideoKeyGroup
   VideoPublicKeyId:
-    Value: !Ref VideoPublicKey
+    Description: The key id that signs new passes (the active slot's key).
+    Value: !If [ActiveIsB, !Ref VideoPublicKeyB, !Ref VideoPublicKey]
   VideoApiDomain:
     Description: Pass to the site stack as VideoApiDomain.
     Value: !Sub ${HttpApi}.execute-api.${AWS::Region}.amazonaws.com

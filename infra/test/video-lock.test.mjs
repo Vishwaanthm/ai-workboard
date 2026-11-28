@@ -90,4 +90,54 @@ describe('video-access.yaml', () => {
   it('a pass lasts an hour by default', () => {
     expect(access.Parameters.PassLifetimeSeconds.Default).toBe(3600)
   })
+
+  describe('signing-key rotation (two slots)', () => {
+    const keyA = R.VideoPublicKey
+    const keyB = R.VideoPublicKeyB
+    const fn = R.PassFunction.Properties.Environment.Variables
+
+    it('with the defaults slot A is the original key: same name and reference, so the live key is not touched', () => {
+      expect(access.Parameters.KeyLabelA.Default).toBe('')
+      expect(keyA.Properties.PublicKeyConfig.Name).toEqual({ 'Fn::Sub': '${AWS::StackName}-video-key${KeyLabelA}' })
+      expect(keyA.Properties.PublicKeyConfig.CallerReference).toEqual({ 'Fn::Sub': '${AWS::StackName}-video-key-1${KeyLabelA}' })
+      expect(keyA.Condition).toBe('HasKeyA')
+      expect(access.Parameters.ActiveSlot).toMatchObject({ Default: 'A', AllowedValues: ['A', 'B'] })
+      expect(access.Parameters.NextPublicKeyPem.Default).toBe('') // slot B is unused until a rotation starts
+    })
+
+    it('slot B has its own name and reference, and both keys sit in the key group when set', () => {
+      expect(keyB.Condition).toBe('HasKeyB')
+      expect(JSON.stringify(keyB.Properties.PublicKeyConfig.Name)).toContain('video-key-b')
+      expect(JSON.stringify(keyB.Properties.PublicKeyConfig.CallerReference)).toContain('video-key-b')
+      const items = R.VideoKeyGroup.Properties.KeyGroupConfig.Items
+      expect(items).toEqual([
+        { 'Fn::If': ['HasKeyA', { Ref: 'VideoPublicKey' }, { Ref: 'AWS::NoValue' }] },
+        { 'Fn::If': ['HasKeyB', { Ref: 'VideoPublicKeyB' }, { Ref: 'AWS::NoValue' }] },
+      ])
+    })
+
+    it('the active slot alone decides which key id and which secret the function signs with', () => {
+      expect(access.Conditions.ActiveIsB).toEqual({ 'Fn::Equals': [{ Ref: 'ActiveSlot' }, 'B'] })
+      expect(fn.KEY_PAIR_ID).toEqual({ 'Fn::If': ['ActiveIsB', { Ref: 'VideoPublicKeyB' }, { Ref: 'VideoPublicKey' }] })
+      expect(fn.SECRET_ARN).toEqual({ 'Fn::If': ['ActiveIsB', { Ref: 'NextSigningKeySecretArn' }, { Ref: 'SigningKeySecretArn' }] })
+    })
+
+    it('the function can read exactly the two slot secrets and nothing else', () => {
+      const read = R.PassFunctionRole.Properties.Policies[0].PolicyDocument.Statement.find((s) => s.Sid === 'ReadSigningKey')
+      expect(read.Resource).toEqual([
+        { 'Fn::If': ['HasKeyA', { Ref: 'SigningKeySecretArn' }, { Ref: 'AWS::NoValue' }] },
+        { 'Fn::If': ['HasKeyB', { Ref: 'NextSigningKeySecretArn' }, { Ref: 'AWS::NoValue' }] },
+      ])
+    })
+
+    it('fails closed when the update runs: the active slot must be complete and no slot may be half set', () => {
+      expect(Object.keys(access.Rules).sort()).toEqual(['ActiveSlotIsComplete', 'SlotAIsNotHalfSet', 'SlotBIsNotHalfSet'])
+      const active = JSON.stringify(access.Rules.ActiveSlotIsComplete.Assertions[0].Assert)
+      for (const p of ['PublicKeyPem', 'SigningKeySecretArn', 'NextPublicKeyPem', 'NextSigningKeySecretArn']) expect(active).toContain(p)
+    })
+
+    it('the key labels can only be a dash and up to 12 lowercase letters or digits', () => {
+      for (const p of ['KeyLabelA', 'KeyLabelB']) expect(access.Parameters[p].AllowedPattern).toBe('^(-[a-z0-9]{1,12})?$')
+    })
+  })
 })

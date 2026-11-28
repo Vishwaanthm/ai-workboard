@@ -1,8 +1,8 @@
 name: Deploy to GitHub Pages
 
 on:
-  push:
-    branches: [main]
+  # The live site runs on AWS (S3 + CloudFront), not GitHub Pages, so nothing deploys from a push.
+  # This workflow only runs when someone starts it by hand.
   workflow_dispatch:
 
 permissions:

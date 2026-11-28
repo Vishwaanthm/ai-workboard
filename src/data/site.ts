@@ -17,13 +17,15 @@ import type { SiteCopy } from './types'
 export const IS_PLACEHOLDER = true
 
 export const site: SiteCopy = {
+  // The subtitle, labs description and instructor bio are blank on purpose, like the live site: an empty one is not
+  // shown. Write the owner's own words here to show them.
   hero: {
     title: 'Learn Amazon Bedrock by building with it.',
-    subtitle: 'Course subtitle goes here. One sentence, at most 20 words.',
+    subtitle: '',
   },
   labsBlurb: {
     title: 'Hands-on labs',
-    text: 'Labs description goes here. One sentence about the hands-on work.',
+    text: '',
   },
-  instructorBio: 'Instructor bio goes here.',
+  instructorBio: '',
 }
