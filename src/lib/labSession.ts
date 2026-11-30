@@ -53,7 +53,17 @@ export interface LabSession {
   reused: boolean
   modelSet: ModelSet
   region: string
+  /** The learner's own code (32 hex). Lambda functions of the lab must be named bedrock-demo-<code>-<anything>. */
+  learnerCode?: string
 }
+
+/** What the API calls a learner's code: 32 lower-case hex characters. Anything else is ignored. */
+export const LEARNER_CODE_PATTERN = /^[0-9a-f]{32}$/
+
+/** The name every Lambda function of the lab must start with for this learner. */
+export const functionNamePrefix = (learnerCode: string): string => `bedrock-demo-${learnerCode}-`
+
+const validCode = (v: unknown): string | undefined => (typeof v === 'string' && LEARNER_CODE_PATTERN.test(v) ? v : undefined)
 
 export type StartResult = { ok: true; session: LabSession } | { ok: false; error: LabError }
 
@@ -128,6 +138,7 @@ function parseSession(body: unknown): LabSession | null {
     reused: reused === true,
     modelSet: modelSet === 'nova-haiku' ? 'nova-haiku' : 'nova',
     region: typeof region === 'string' ? region : 'ap-southeast-2',
+    ...(validCode(body.learnerCode) ? { learnerCode: validCode(body.learnerCode) } : {}),
   }
 }
 
@@ -194,7 +205,7 @@ export async function endLabSession(token: string, base: string | null = readLab
 }
 
 export type StatusResult =
-  | { ok: true; active: { sessionId: string; expiresAt: string; remainingSeconds: number } | null }
+  | { ok: true; active: { sessionId: string; expiresAt: string; remainingSeconds: number; learnerCode?: string } | null }
   | { ok: false; error: LabError }
 
 /**
@@ -229,7 +240,8 @@ export async function fetchLabStatus(token: string, base: string | null = readLa
     ) {
       return { ok: true, active: null }
     }
-    return { ok: true, active: { sessionId, expiresAt, remainingSeconds } }
+    const learnerCode = validCode(body.learnerCode)
+    return { ok: true, active: { sessionId, expiresAt, remainingSeconds, ...(learnerCode ? { learnerCode } : {}) } }
   } catch {
     return { ok: false, error: { code: 'network' } }
   } finally {
@@ -249,6 +261,8 @@ export interface StoredSession {
    * when the learner's clock is wrong. Older records without it fall back to the server's expiresAt.
    */
   endsAt?: number
+  /** The learner's code, kept so the panel can show the function name prefix after a reload. */
+  learnerCode?: string
 }
 
 const storedKey = (email: string) => storageKeys.labSession(email)
@@ -258,18 +272,27 @@ function validateStored(v: unknown): StoredSession | null {
   if (typeof v.sessionId !== 'string' || !/^[\w-]{1,64}$/.test(v.sessionId)) return null
   if (typeof v.expiresAt !== 'string' || Number.isNaN(Date.parse(v.expiresAt))) return null
   const endsAt = typeof v.endsAt === 'number' && Number.isFinite(v.endsAt) && v.endsAt > 0 ? v.endsAt : undefined
-  return endsAt === undefined
-    ? { sessionId: v.sessionId, expiresAt: v.expiresAt }
-    : { sessionId: v.sessionId, expiresAt: v.expiresAt, endsAt }
+  const learnerCode = validCode(v.learnerCode)
+  return {
+    sessionId: v.sessionId,
+    expiresAt: v.expiresAt,
+    ...(endsAt === undefined ? {} : { endsAt }),
+    ...(learnerCode ? { learnerCode } : {}),
+  }
 }
 
 export function readStoredSession(email: string): StoredSession | null {
   return readJSON<StoredSession | null>(storedKey(email), null, validateStored)
 }
 
-export function storeSession(email: string, session: Pick<LabSession, 'sessionId' | 'expiresAt'>, endsAt?: number): void {
+export function storeSession(
+  email: string,
+  session: Pick<LabSession, 'sessionId' | 'expiresAt' | 'learnerCode'>,
+  endsAt?: number,
+): void {
   const value: StoredSession = { sessionId: session.sessionId, expiresAt: session.expiresAt }
   if (endsAt !== undefined && Number.isFinite(endsAt)) value.endsAt = endsAt
+  if (session.learnerCode) value.learnerCode = session.learnerCode
   writeJSON(storedKey(email), value)
 }
 

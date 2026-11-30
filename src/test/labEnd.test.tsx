@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AWS_SIGN_OUT_URL, endLabSession, fetchLabStatus, readStoredSession, storeSession } from '@/lib/labSession'
@@ -13,7 +13,10 @@ const HEADING = 'Try it in the real AWS Console'
 
 const inOneHour = () => Math.floor(Date.now() / 1000) + 3600
 
+const CODE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
+
 const startBody = () => ({
+  learnerCode: CODE,
   url: SIGNIN_URL,
   expiresAt: new Date(Date.now() + 3599_000).toISOString(),
   remainingSeconds: 3599,
@@ -88,6 +91,43 @@ describe('endLabSession', () => {
     stubApi(() => Promise.reject(new TypeError('offline')))
     expect(await endLabSession('tok', BASE)).toEqual({ ok: false, error: { code: 'network' } })
     expect(await endLabSession('tok', null)).toEqual({ ok: false, error: { code: 'internal_error' } })
+  })
+})
+
+describe('the Lambda function name prefix in the panel', () => {
+  it('shows the learner their own prefix while a lab runs, with a button that copies it', async () => {
+    const user = userEvent.setup()
+    await runningLab()
+    const hint = screen.getByTestId('function-name-hint')
+    expect(hint).toHaveTextContent(`bedrock-demo-${CODE}-`)
+    await user.click(within(hint).getByRole('button', { name: 'Copy' }))
+    expect(await within(hint).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toBe(`bedrock-demo-${CODE}-`)
+  })
+
+  it('saves it with the remembered session (so a reload can show it), and drops it when the lab ends', async () => {
+    await runningLab()
+    expect(readStoredSession(LEARNER.email)?.learnerCode).toBe(CODE)
+    await userEvent.click(screen.getByRole('button', { name: 'End lab' }))
+    await screen.findByRole('heading', { name: 'Your lab has ended' })
+    expect(screen.queryByTestId('function-name-hint')).not.toBeInTheDocument()
+  })
+
+  it('shows nothing when the API sent no code (an older API)', async () => {
+    seedLearner()
+    saveIdToken('id.token.value', inOneHour(), LEARNER.email)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        if (init.method === 'POST') return reply(200, { ...startBody(), learnerCode: undefined })
+        return reply(200, { active: false })
+      }),
+    )
+    renderApp('/labs/lab-1', consoleData())
+    await screen.findByRole('heading', { name: HEADING })
+    await userEvent.click(screen.getByRole('button', { name: 'Start lab' }))
+    await screen.findByRole('heading', { name: 'Your lab is running' })
+    expect(screen.queryByTestId('function-name-hint')).not.toBeInTheDocument()
   })
 })
 

@@ -35,8 +35,10 @@ describe('NEW session', () => {
       'Referrer-Policy': 'no-referrer',
     })
     expect(Object.keys(body).sort()).toEqual(
-      ['expiresAt', 'linkValidSeconds', 'modelSet', 'reused', 'region', 'remainingSeconds', 'sessionId', 'url'].sort(),
+      ['expiresAt', 'learnerCode', 'linkValidSeconds', 'modelSet', 'reused', 'region', 'remainingSeconds', 'sessionId', 'url'].sort(),
     )
+    // The learner's own code is the session tag the lab policy matches function names against.
+    expect(body.learnerCode).toBe(KEY)
     expect(body).toMatchObject({
       expiresAt: '2026-11-03T13:00:00Z',
       remainingSeconds: 3600,
@@ -279,6 +281,16 @@ describe('an expired session is never reused', () => {
     expect(secondCall.DurationSeconds).toBe(3600)
     expect(JSON.parse(secondCall.Policy).Statement[3].Condition.DateGreaterThan['aws:CurrentTime']).toBe(second.body.expiresAt)
     expect(h.ddb.get(PK, 'ACTIVE')).toMatchObject({ sessionId: '00000002', mintCount: 1, expiresAt: h.clock.seconds() + 3600 })
+  })
+
+  it('the status call of a live lab returns the same learner code a start gives', async () => {
+    const h = createHarness()
+    const started = await h.call()
+    const status = await h.call({ method: 'GET' })
+    expect(status.body.active).toBe(true)
+    expect(status.body.learnerCode).toBe(KEY)
+    expect(status.body.learnerCode).toBe(started.body.learnerCode)
+    expect(status.body.learnerCode).toMatch(/^[0-9a-f]{32}$/)
   })
 
   it('the status call reports no live lab once the session has run out, even though the item is still stored', async () => {

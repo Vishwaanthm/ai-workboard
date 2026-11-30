@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { storageKeys } from '@/lib/storage'
 import {
+  LEARNER_CODE_PATTERN,
   UUID_V4_PATTERN,
   clearStoredSession,
+  functionNamePrefix,
   mapError,
   newIdempotencyKey,
   readLabApiUrl,
@@ -264,6 +267,42 @@ describe('network failure', () => {
     const pending = startLabSession('t', BASE)
     await vi.advanceTimersByTimeAsync(26_000)
     expect(await pending).toEqual({ ok: false, error: { code: 'network' } })
+  })
+})
+
+describe("the learner's code", () => {
+  const CODE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
+
+  it('is read from a start reply when it is 32 lower-case hex characters, and ignored otherwise', async () => {
+    stubFetch(200, okBody({ learnerCode: CODE }))
+    const ok = await startLabSession('t', BASE)
+    expect(ok.ok && ok.session.learnerCode).toBe(CODE)
+    for (const bad of ['short', CODE.toUpperCase(), `${CODE}0`, 42, null, '../../etc/passwd']) {
+      stubFetch(200, okBody({ learnerCode: bad }))
+      const result = await startLabSession('t', BASE)
+      expect(result.ok && 'learnerCode' in result.session, String(bad)).toBe(false)
+    }
+  })
+
+  it('builds the function name prefix the lab policy expects', () => {
+    expect(LEARNER_CODE_PATTERN.test(CODE)).toBe(true)
+    expect(functionNamePrefix(CODE)).toBe(`bedrock-demo-${CODE}-`)
+    // Lambda function names are at most 64 characters: the prefix leaves room for a short name after it.
+    expect(64 - functionNamePrefix(CODE).length).toBeGreaterThanOrEqual(16)
+  })
+
+  it('is remembered with the saved session, and a bad stored value is dropped', () => {
+    storeSession('asha@example.com', { sessionId: 'lab-abc-1234', expiresAt: '2026-11-03T13:00:00Z', learnerCode: CODE })
+    expect(readStoredSession('asha@example.com')).toEqual({
+      sessionId: 'lab-abc-1234',
+      expiresAt: '2026-11-03T13:00:00Z',
+      learnerCode: CODE,
+    })
+    window.localStorage.setItem(
+      storageKeys.labSession('asha@example.com'),
+      JSON.stringify({ sessionId: 'lab-abc-1234', expiresAt: '2026-11-03T13:00:00Z', learnerCode: '<script>' }),
+    )
+    expect(readStoredSession('asha@example.com')).toEqual({ sessionId: 'lab-abc-1234', expiresAt: '2026-11-03T13:00:00Z' })
   })
 })
 

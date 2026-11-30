@@ -66,10 +66,13 @@ export function createHandler(deps) {
     })
   }
 
-  function success(ctx, config, { url, expiresAt, name, reused }) {
+  function success(ctx, config, { url, expiresAt, name, reused, learnerKey }) {
     ctx.decision = 'issued'
     return jsonResponse(200, {
       url,
+      // The learner's own code: it is their session tag, and the lab policy only lets them create and use Lambda
+      // functions named bedrock-demo-<this code>-<anything>, so the panel shows it and the lab steps use it.
+      learnerCode: learnerKey,
       expiresAt: toIso(expiresAt),
       remainingSeconds: Math.max(0, expiresAt - nowSeconds()),
       linkValidSeconds: LINK_VALID_SECONDS,
@@ -128,6 +131,7 @@ export function createHandler(deps) {
       expiresAt: active.expiresAt,
       name: roleSessionName(learnerKey, active.sessionId),
       reused: true,
+      learnerKey,
     })
   }
 
@@ -180,7 +184,7 @@ export function createHandler(deps) {
         modelSet: config.modelSet,
         policyVersion: config.policyVersion,
       })
-      return success(ctx, config, { url, expiresAt: decision.expiresAt, name, reused: false })
+      return success(ctx, config, { url, expiresAt: decision.expiresAt, name, reused: false, learnerKey })
     } catch {
       // No link leaves this function on a failure. Undo the reservation; the REQ marker stays.
       // If even the retried rollback fails, the counters stay charged: flag it in the log so an alarm can fire.
@@ -231,6 +235,7 @@ export function createHandler(deps) {
     if (!isLive(active, now)) return jsonResponse(200, { active: false })
     return jsonResponse(200, {
       active: true,
+      learnerCode: learnerKey,
       // The same public id a start gives: the role session name that shows in the audit trail.
       sessionId: roleSessionName(learnerKey, active.sessionId),
       expiresAt: toIso(active.expiresAt),

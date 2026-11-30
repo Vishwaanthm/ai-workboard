@@ -24,17 +24,22 @@
     "guardrail": "arn:aws:bedrock:ap-southeast-2:679289940597:guardrail/abc123def456",
     "hub": "arn:aws:sagemaker:ap-southeast-2:aws:hub/SageMakerPublicHub",
     "any": "*",
-    "fnDemo": "arn:aws:lambda:ap-southeast-2:679289940597:function:bedrock-demo-x",
+    "fnDemo": "arn:aws:lambda:ap-southeast-2:679289940597:function:bedrock-demo-a1b2c3d4e5f60718293a4b5c6d7e8f90-x",
     "fnOther": "arn:aws:lambda:ap-southeast-2:679289940597:function:other-function",
-    "fnDemoUs": "arn:aws:lambda:us-east-1:679289940597:function:bedrock-demo-x",
+    "fnDemoUs": "arn:aws:lambda:us-east-1:679289940597:function:bedrock-demo-a1b2c3d4e5f60718293a4b5c6d7e8f90-x",
     "execRole": "arn:aws:iam::679289940597:role/ai-workboard-lab-lambda-exec",
     "otherRole": "arn:aws:iam::679289940597:role/some-admin-role",
     "learnerRole": "arn:aws:iam::679289940597:role/ai-workboard-lab-learner",
-    "logDemo": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-x",
-    "logDemoStream": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-x:*",
+    "logDemo": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-a1b2c3d4e5f60718293a4b5c6d7e8f90-x",
+    "logDemoStream": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-a1b2c3d4e5f60718293a4b5c6d7e8f90-x:*",
     "logOther": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/other-function",
     "logOtherStream": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/other-function:*",
-    "logSessionFn": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/ai-workboard-labs-lab-session:*"
+    "logSessionFn": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/ai-workboard-labs-lab-session:*",
+    "fnForeign": "arn:aws:lambda:ap-southeast-2:679289940597:function:bedrock-demo-0f9e8d7c6b5a49382716f5e4d3c2b1a0-x",
+    "fnLegacy": "arn:aws:lambda:ap-southeast-2:679289940597:function:bedrock-demo-x",
+    "logForeign": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-0f9e8d7c6b5a49382716f5e4d3c2b1a0-x",
+    "logForeignStream": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-0f9e8d7c6b5a49382716f5e4d3c2b1a0-x:*",
+    "logLegacy": "arn:aws:logs:ap-southeast-2:679289940597:log-group:/aws/lambda/bedrock-demo-x"
   },
   "contexts": {
     "syd": {
@@ -98,6 +103,9 @@
     },
     "passEc2": {
       "iam:PassedToService": "ec2.amazonaws.com"
+    },
+    "learnerA": {
+      "aws:PrincipalTag/learner": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
     }
   },
   "cases": [
@@ -317,6 +325,7 @@
           "lambda:VpcIds",
           "lambda:Layer",
           "aws:CalledViaLast",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -399,6 +408,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:ResourceTag/lab",
           "iam:PassedToService"
         ]
@@ -421,6 +431,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -446,6 +457,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:ResourceTag/lab",
           "iam:PassedToService"
         ]
@@ -531,6 +543,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:ResourceTag/lab",
           "iam:PassedToService"
         ]
@@ -584,6 +597,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:RequestTag/lab",
           "iam:PassedToService"
@@ -622,6 +636,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -662,6 +677,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:RequestTag/lab",
           "iam:PassedToService"
@@ -813,6 +829,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -1062,6 +1079,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -1287,6 +1305,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:RequestTag/lab",
           "iam:PassedToService"
@@ -1331,7 +1350,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1346,7 +1366,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1361,7 +1382,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1375,7 +1397,8 @@
       "action": "lambda:CreateFunction",
       "res": "fnDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1400,7 +1423,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagOther"
+        "tagOther",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1423,7 +1447,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagExtra"
+        "tagExtra",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1446,7 +1471,8 @@
       "res": "fnOther",
       "ctx": [
         "syd",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1469,7 +1495,8 @@
       "res": "fnDemoUs",
       "ctx": [
         "us",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1493,7 +1520,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "vpc"
+        "vpc",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1509,7 +1537,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "layer"
+        "layer",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1526,7 +1555,8 @@
         "syd",
         "tagLab",
         "vpc",
-        "layer"
+        "layer",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1541,7 +1571,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1557,7 +1588,8 @@
       "ctx": [
         "syd",
         "resLab",
-        "vpc"
+        "vpc",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1573,7 +1605,8 @@
       "ctx": [
         "syd",
         "resLab",
-        "layer"
+        "layer",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1588,7 +1621,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1603,7 +1637,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1618,7 +1653,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1632,7 +1668,8 @@
       "action": "lambda:InvokeFunction",
       "res": "fnDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1657,7 +1694,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resAdmin"
+        "resAdmin",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1681,7 +1719,8 @@
       "res": "fnOther",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1705,7 +1744,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -1719,7 +1759,8 @@
       "action": "lambda:DeleteFunction",
       "res": "fnDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1744,7 +1785,8 @@
       "res": "fnOther",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1768,7 +1810,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1783,7 +1826,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -1835,6 +1879,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -1944,6 +1989,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -1969,6 +2015,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab"
@@ -2050,6 +2097,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -2102,6 +2150,7 @@
           "lambda:Layer",
           "aws:CalledViaLast",
           "bedrock:InferenceProfileArn",
+          "aws:PrincipalTag/learner",
           "aws:TagKeys",
           "aws:ResourceTag/lab",
           "aws:RequestTag/lab",
@@ -2116,7 +2165,8 @@
       "action": "logs:DescribeLogStreams",
       "res": "logDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2130,7 +2180,8 @@
       "action": "logs:GetLogEvents",
       "res": "logDemoStream",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2144,7 +2195,8 @@
       "action": "logs:FilterLogEvents",
       "res": "logDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2158,7 +2210,8 @@
       "action": "logs:GetLogEvents",
       "res": "logOtherStream",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2182,7 +2235,8 @@
       "action": "logs:GetLogEvents",
       "res": "logSessionFn",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2206,7 +2260,8 @@
       "action": "logs:DeleteLogGroup",
       "res": "logDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2220,7 +2275,8 @@
       "action": "logs:DeleteLogGroup",
       "res": "logOther",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2244,7 +2300,8 @@
       "action": "logs:PutLogEvents",
       "res": "logDemoStream",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2287,7 +2344,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2302,7 +2360,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "tagLab"
+        "tagLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2318,7 +2377,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "vpc"
+        "vpc",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2332,7 +2392,8 @@
       "action": "lambda:InvokeFunction",
       "res": "fnDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2415,7 +2476,8 @@
       "action": "logs:GetLogEvents",
       "res": "logOtherStream",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2439,7 +2501,8 @@
       "action": "logs:GetLogEvents",
       "res": "logDemoStream",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2455,7 +2518,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "allowed",
       "aws": {
@@ -2471,7 +2535,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "resAdmin"
+        "resAdmin",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2487,7 +2552,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "resAdmin"
+        "resAdmin",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2509,7 +2575,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2523,7 +2590,8 @@
       "action": "lambda:UntagResource",
       "res": "fnDemo",
       "ctx": [
-        "syd"
+        "syd",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2538,7 +2606,8 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resAdmin"
+        "resAdmin",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2554,7 +2623,8 @@
       "ctx": [
         "syd",
         "tagLab",
-        "resAdmin"
+        "resAdmin",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
@@ -2569,19 +2639,515 @@
       "res": "fnDemo",
       "ctx": [
         "syd",
-        "resLab"
+        "resLab",
+        "learnerA"
       ],
       "expect": "denied",
       "aws": {
         "decision": "explicitDeny"
       }
+    },
+    {
+      "id": "lambda-create-foreign-name",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-foreign-name-haiku-set",
+      "set": "nova-haiku",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-create-legacy-name",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:CreateFunction",
+      "res": "fnLegacy",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-tag-foreign-function",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:TagResource",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-get-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:GetFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-update-code-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UpdateFunctionCode",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-update-config-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:UpdateFunctionConfiguration",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-invoke-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-delete-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:DeleteFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-get-policy-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:GetPolicy",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-invoke-legacy-name",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:InvokeFunction",
+      "res": "fnLegacy",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "lambda-delete-legacy-name",
+      "set": "nova",
+      "session": "none",
+      "action": "lambda:DeleteFunction",
+      "res": "fnLegacy",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-describe-streams-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DescribeLogStreams",
+      "res": "logForeign",
+      "ctx": [
+        "syd",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-get-events-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:GetLogEvents",
+      "res": "logForeignStream",
+      "ctx": [
+        "syd",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-filter-events-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:FilterLogEvents",
+      "res": "logForeign",
+      "ctx": [
+        "syd",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-delete-group-foreign",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:DeleteLogGroup",
+      "res": "logForeign",
+      "ctx": [
+        "syd",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "logs-get-events-legacy-name",
+      "set": "nova",
+      "session": "none",
+      "action": "logs:GetLogEvents",
+      "res": "logLegacy",
+      "ctx": [
+        "syd",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "session-lambda-create-foreign-name",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:CreateFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "tagLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:ResourceTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "session-lambda-invoke-foreign",
+      "set": "nova",
+      "session": "valid",
+      "action": "lambda:InvokeFunction",
+      "res": "fnForeign",
+      "ctx": [
+        "syd",
+        "resLab",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
+    },
+    {
+      "id": "session-logs-get-events-foreign",
+      "set": "nova",
+      "session": "valid",
+      "action": "logs:GetLogEvents",
+      "res": "logForeignStream",
+      "ctx": [
+        "syd",
+        "learnerA"
+      ],
+      "expect": "denied",
+      "aws": {
+        "decision": "implicitDeny",
+        "missingContext": [
+          "lambda:VpcIds",
+          "lambda:Layer",
+          "aws:CalledViaLast",
+          "bedrock:InferenceProfileArn",
+          "aws:TagKeys",
+          "aws:ResourceTag/lab",
+          "aws:RequestTag/lab",
+          "iam:PassedToService"
+        ]
+      }
     }
   ],
   "run": {
-    "ranAt": "2026-11-13",
+    "ranAt": "2026-11-30",
     "tool": "iam:SimulateCustomPolicy via the AWS MCP server (read only, nothing created)",
     "rolePolicySha256": "a4c13211a13b853fd57961fc0932bbbae7107f4556c7f772964cdeab8e75a90e",
-    "lambdaPolicySha256": "d92cde6883846909271ba0a6092abe8d04ed561022d6a07326083143932eca24",
+    "lambdaPolicySha256": "24b9683fbfa5a12ae54729617da7264f36c2175b0534fed12c692d384d26c16d",
     "sessionTemplateSha256": "9ae9edc6c4602acca3269f52bc8ba420cf8bee4d6afcf6e0a643873b993bf13c"
   }
 }

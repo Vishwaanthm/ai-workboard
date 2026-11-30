@@ -367,7 +367,9 @@ Resources:
           - Sid: LambdaCreateTagged
             Effect: Allow
             Action: [lambda:CreateFunction, lambda:TagResource]
-            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-*'
+            # A learner's functions are named bedrock-demo-<their learner code>-<anything>. The code is the learner
+            # session tag, so one learner cannot create, read, change, run or delete another learner's function.
+            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-${!aws:PrincipalTag/learner}-*'
             Condition:
               StringEquals:
                 'aws:RequestedRegion': ap-southeast-2
@@ -379,7 +381,7 @@ Resources:
             Action: [lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:GetFunctionCodeSigningConfig,
               lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration, lambda:InvokeFunction,
               lambda:DeleteFunction, lambda:ListTags, lambda:GetPolicy]
-            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-*'
+            Resource: !Sub 'arn:aws:lambda:ap-southeast-2:${AWS::AccountId}:function:bedrock-demo-${!aws:PrincipalTag/learner}-*'
             Condition:
               StringEquals:
                 'aws:RequestedRegion': ap-southeast-2
@@ -412,8 +414,8 @@ Resources:
             Effect: Allow
             Action: [logs:DescribeLogStreams, logs:GetLogEvents, logs:FilterLogEvents, logs:DeleteLogGroup]
             Resource:
-              - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-*'
-              - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-*:*'
+              - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-${!aws:PrincipalTag/learner}-*'
+              - !Sub 'arn:aws:logs:ap-southeast-2:${AWS::AccountId}:log-group:/aws/lambda/bedrock-demo-${!aws:PrincipalTag/learner}-*:*'
             Condition:
               StringEquals:
                 'aws:RequestedRegion': ap-southeast-2

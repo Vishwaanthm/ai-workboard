@@ -7,6 +7,7 @@ import {
   clearStoredSession,
   endLabSession,
   fetchLabStatus,
+  functionNamePrefix,
   readLabApiUrl,
   readStoredSession,
   startLabSession,
@@ -30,6 +31,40 @@ interface ActiveSession {
   sessionId: string
   /** Milliseconds since the epoch, on this browser's clock. */
   endsAt: number
+  /** The learner's code, for the Lambda function name prefix. Missing when an older API did not send it. */
+  learnerCode?: string
+}
+
+/**
+ * The Lambda lab only lets a learner create and use functions named bedrock-demo-<their code>-<anything>, so the
+ * panel shows that prefix with a button to copy it.
+ */
+function FunctionNameHint({ learnerCode }: { learnerCode: string }) {
+  const [copied, setCopied] = useState(false)
+  const prefix = functionNamePrefix(learnerCode)
+  const copy = () => {
+    void navigator.clipboard
+      ?.writeText(prefix)
+      .then(() => setCopied(true))
+      .catch(() => setCopied(false))
+  }
+  return (
+    <div className="mt-4 max-w-[62ch] rounded-panel border border-border bg-card p-4 text-sm" data-testid="function-name-hint">
+      <p className="font-semibold">Lambda lab: start every function name with this</p>
+      <p className="mt-1 text-muted-foreground">
+        The lab account is shared, so each learner can only create and open functions that start with their own code.
+        Add what you like after it, for example <code>hello</code>.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <code className="break-all rounded-control bg-muted px-2 py-1 text-[13px]" aria-label="Your function name prefix">
+          {prefix}
+        </code>
+        <Button variant="secondary" onClick={copy}>
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+    </div>
+  )
 }
 
 interface ConsoleLink {
@@ -52,7 +87,7 @@ function restoreSession(email: string, enabled: boolean): SessionState {
   // Prefer the end time worked out on this clock when the session started: the same basis as the fresh countdown.
   const endsAt = stored.endsAt ?? Date.parse(stored.expiresAt)
   return endsAt > Date.now()
-    ? { active: { sessionId: stored.sessionId, endsAt }, expired: false }
+    ? { active: { sessionId: stored.sessionId, endsAt, ...(stored.learnerCode ? { learnerCode: stored.learnerCode } : {}) }, expired: false }
     : { active: null, expired: true }
 }
 
@@ -140,7 +175,14 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
       if (!mounted.current || !result.ok || !result.active || inFlight.current || ticket !== lifecycle.current) return
       const endsAt = Date.now() + result.active.remainingSeconds * 1000
       storeSession(email, result.active, endsAt)
-      setSession({ active: { sessionId: result.active.sessionId, endsAt }, expired: false })
+      setSession({
+        active: {
+          sessionId: result.active.sessionId,
+          endsAt,
+          ...(result.active.learnerCode ? { learnerCode: result.active.learnerCode } : {}),
+        },
+        expired: false,
+      })
       setEnded(false)
       setNow(Date.now())
     })
@@ -191,7 +233,10 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
     const received = Date.now()
     const sessionEnd = received + got.remainingSeconds * 1000
     setNow(received)
-    setSession({ active: { sessionId: got.sessionId, endsAt: sessionEnd }, expired: false })
+    setSession({
+      active: { sessionId: got.sessionId, endsAt: sessionEnd, ...(got.learnerCode ? { learnerCode: got.learnerCode } : {}) },
+      expired: false,
+    })
     storeSession(email, got, sessionEnd)
     setEnded(false)
     setModelSet(got.modelSet)
@@ -398,6 +443,7 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
             </>
           )}
         </div>
+        {!needsSignIn && active?.learnerCode ? <FunctionNameHint learnerCode={active.learnerCode} /> : null}
         {!needsSignIn && !guideInstalled ? (
           <div className="mt-4 max-w-[62ch] rounded-panel border border-border bg-card p-4 text-sm">
             <p className="font-semibold">Want the voiced guide? Add the browser extension</p>

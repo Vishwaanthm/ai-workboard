@@ -68,8 +68,12 @@ const IAM_WRITE_ACTIONS = [
   'iam:SetDefaultPolicyVersion',
 ]
 const LAB_ROLE_ARN = `arn:aws:iam::${ACCOUNT}:role/ai-workboard-lab-lambda-exec`
+// The deny on re-tagging a foreign function covers every bedrock-demo-* function.
 const LAB_FN_ARN = `arn:aws:lambda:ap-southeast-2:${ACCOUNT}:function:bedrock-demo-*`
-const LAB_LOG_ARN = `arn:aws:logs:ap-southeast-2:${ACCOUNT}:log-group:/aws/lambda/bedrock-demo-*`
+// What a learner may touch: only functions and log groups carrying their own learner code (the learner session tag).
+const OWN = '${aws:PrincipalTag/learner}'
+const LAB_OWN_FN_ARN = `arn:aws:lambda:ap-southeast-2:${ACCOUNT}:function:bedrock-demo-${OWN}-*`
+const LAB_LOG_ARN = `arn:aws:logs:ap-southeast-2:${ACCOUNT}:log-group:/aws/lambda/bedrock-demo-${OWN}-*`
 const rolePolicy = readJson('infra/policies/learner-lab-role-policy.json')
 // The Lambda lab permissions are a separate managed policy attached to the same role (the inline policy alone would
 // exceed IAM's 10,240 character limit with the Haiku statements). What a learner gets is the union of both.
@@ -254,7 +258,7 @@ describe('Lambda lab statements of the role policy', () => {
   it('creates only bedrock-demo-* functions in Sydney, and only with exactly the tag lab=bedrock-lab', () => {
     const create = sid('LambdaCreateTagged')
     expect(toArray(create.Action).sort()).toEqual(['lambda:CreateFunction', 'lambda:TagResource'])
-    expect(create.Resource).toBe(LAB_FN_ARN)
+    expect(create.Resource).toBe(LAB_OWN_FN_ARN)
     expect(create.Condition).toEqual({
       StringEquals: { 'aws:RequestedRegion': 'ap-southeast-2', 'aws:RequestTag/lab': 'bedrock-lab' },
       'ForAllValues:StringEquals': { 'aws:TagKeys': ['lab'] },
@@ -276,7 +280,7 @@ describe('Lambda lab statements of the role policy', () => {
         'lambda:GetPolicy',
       ].sort(),
     )
-    expect(use.Resource).toBe(LAB_FN_ARN)
+    expect(use.Resource).toBe(LAB_OWN_FN_ARN)
     expect(use.Condition.StringEquals).toEqual({ 'aws:RequestedRegion': 'ap-southeast-2', 'aws:ResourceTag/lab': 'bedrock-lab' })
   })
 
@@ -288,10 +292,10 @@ describe('Lambda lab statements of the role policy', () => {
     }
     // GetPolicy is read-only (it shows who may invoke a function)
     expect(lambdaActions).toContain('lambda:GetPolicy')
-    // every resource-level Lambda allow is pinned to the bedrock-demo-* name prefix
+    // every resource-level Lambda allow is pinned to the learner's own name prefix, bedrock-demo-<learner code>-
     for (const s of allowStatements(effective)) {
       if (!toArray(s.Action).some((a) => /^lambda:(Create|Tag|Get(Function|Policy)|Update|Invoke|Delete|ListTags)/.test(a))) continue
-      expect(toArray(s.Resource), s.Sid).toEqual([LAB_FN_ARN])
+      expect(toArray(s.Resource), s.Sid).toEqual([LAB_OWN_FN_ARN])
     }
   })
 

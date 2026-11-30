@@ -92,6 +92,8 @@ export function resolve(template, node, params) {
           const vars = {}
           for (const [ek, ev] of Object.entries(extra)) vars[ek] = evalNode(ev)
           return str.replace(/\$\{([^}]+)\}/g, (_, name) => {
+            // "${!text}" is how CloudFormation writes a literal "${text}" (IAM policy variables such as aws:PrincipalTag).
+            if (name.startsWith('!')) return `\${${name.slice(1)}}`
             if (name in vars) return vars[name]
             if (name in PSEUDO) return PSEUDO[name]
             if (name in params) return params[name]

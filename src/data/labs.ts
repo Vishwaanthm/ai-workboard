@@ -470,12 +470,12 @@ export const labs: Lab[] = [
         part: 'call-from-code',
         title: 'Name the function and pick the role',
         detail:
-          'Choose Author from scratch. Call the function bedrock-demo- followed by your initials and a number, for example the name below, and pick the latest Python runtime. Under Change default execution role choose Use an existing role and select ai-workboard-lab-lambda-exec. Do not create a new role: the lab account does not allow it. Function names must be unique in the shared account.',
-        caution: 'Never reuse a name you see on the list: it belongs to another learner.',
+          'Choose Author from scratch. Start the function name with the prefix shown in the lab panel on this page (press Copy there): it is bedrock-demo- and then your own code. Add a short name after it, for example hello. Then pick the latest Python runtime. Under Change default execution role choose Use an existing role and select ai-workboard-lab-lambda-exec. Do not create a new role: the lab account does not allow it. The lab account is shared, so a name that does not start with your own code is refused.',
+        caution: 'Start the name with YOUR prefix from the lab panel. Start the lab first if you do not see it there. Other learners\' functions on the list are not yours and you cannot open them.',
         code: {
           lang: 'text',
-          label: 'Example function name for step 3',
-          code: 'bedrock-demo-sm42',
+          label: 'Function name for step 3 (your code is in the lab panel)',
+          code: 'bedrock-demo-<your code>-hello',
         },
       },
       {

@@ -517,7 +517,7 @@ Run on 2026-11-03. Every call was read only: nothing was created in AWS and no B
    `bedrock:InvokeModelWithBidirectionalStream`: cfn-lint's list of Bedrock actions does not contain them. They sit
    only in the `DenyBedrockOffLimits` statement, and `DenyEverythingElse` (a `NotAction` deny) blocks them anyway, so an
    unknown or stale name there weakens nothing (simulation case `off-limits-async-invoke` is an explicit deny).
-3. **IAM `SimulateCustomPolicy`**, 78 cases in `infra/test/simulation-cases.json`: both model sets, the allowed Nova
+3. **IAM `SimulateCustomPolicy`**, 170 cases in `infra/test/simulation-cases.json` (re-recorded on 2026-11-30 after the learner isolation change below; the older text in this paragraph says 78, from the first run): both model sets, the allowed Nova
    and Haiku paths, the Guardrail tag rules, every off-limits Bedrock action, other services, and the session policy
    (valid and expired). All 78 matched the intended answer. To repeat it, run
    `node infra/test/simulation.mjs show`, send each case through `iam:SimulateCustomPolicy` (the role policy as the
@@ -553,3 +553,24 @@ Each one is off or harmless until you pass its setting. All are covered by offli
 | Firewall | `site-waf.yaml`, then `site.yaml` `WebAclArn` | A per-IP rate limit in front of the site (5000 requests per 5 minutes), the video pass API (100) and the lab API (100), answering 429. About $8 a month. The lab rule only sees traffic once the lab API is reached through CloudFront (next row). | Deploy `site-waf.yaml` in **us-east-1**, then pass its `WebAclArn` output to `site.yaml`. The Organization policy in this account has denied CloudFormation in us-east-1 before; if it still does, run `scripts/release/create_site_waf.sh` instead (same rules, from `infra/site-waf-rules.json`; use `--dry-run` first). |
 | Cognito email through SES | `cognito.yaml`, `SesSourceArn` and `SesFromAddress` | Cognito's built-in sender allows only a few dozen emails a day, which open sign-up can use up. SES removes that limit (about $0.10 per 1,000 emails). | Verify a sender in SES and move the account out of the SES sandbox, then pass the identity ARN and a From address. |
 | Lab API behind CloudFront | `bedrock-labs.yaml` (`ApiDomainName`, `ApiCertificateArn`, `DisableDefaultApiEndpoint`) and `site.yaml` (`LabApiDomain`) | Gives the lab API its own host name and forwards `/lab/*` to it through the site's CloudFront, so the firewall covers it. With `DisableDefaultApiEndpoint=true` the public `execute-api` address stops working, so nothing can skip the firewall. | In this order: 1. ACM certificate in **ap-southeast-2** for the API host (for example `lab-api.fdeinaws.com`). 2. Deploy `bedrock-labs.yaml` with `ApiDomainName` and `ApiCertificateArn`. 3. DNS: point the API host at the `ApiDomainTarget` output. 4. Deploy `site.yaml` with `LabApiDomain` (and `WebAclArn`). 5. Rebuild the site with `VITE_LAB_API_URL` set to the site's own address (for example `https://www.fdeinaws.com`) and release it. 6. Start a lab to check it works. 7. Only then set `DisableDefaultApiEndpoint=true`. Doing step 7 earlier would break labs for learners on the old build. |
+
+## Learner isolation for Lambda functions and their logs (2026-11-30, not deployed)
+
+Before, every learner could read, change, run or delete every other learner's `bedrock-demo-*` function and read their
+logs. Now the Lambda policy only allows functions and log groups named `bedrock-demo-<learner code>-<anything>`, where the
+learner code is the learner's own `learner` session tag (32 hex characters, a one-way hash of their sign-in id).
+
+- **Proven:** all 170 simulation cases (including 20 new ones: another learner's function and logs, the old
+  `bedrock-demo-x` naming, create, tag, read, update, run, delete) match the intended answers against real IAM, recorded
+  in `infra/test/simulation-cases.json`.
+- **What learners see:** the lab API returns `learnerCode` when a lab starts or its status is read. The lab panel shows
+  the prefix `bedrock-demo-<code>-` with a Copy button, and lab step 3 of the Lambda lab tells them to use it.
+- **Not covered:** guardrails. Their names are random ids, so isolating them needs a second tag with the learner code
+  on each guardrail a learner creates. Until then a learner can still change another learner's guardrail.
+- **Not tested for real:** the live AWS console. Create a function with and without the prefix in a real lab before
+  releasing (a function named without it is refused with an access-denied message, which the lab step explains).
+- **The voiced guide extension** (`ghost-cursor-aws`) is a separate project and still names functions the old way. Update
+  its Lambda steps before relying on it for this lab.
+- **Existing functions** named the old way (for example `bedrock-demo-sm42`) become unusable by learners after the
+  deploy. Delete them first, or let them expire with the lab account's clean-up.
+
