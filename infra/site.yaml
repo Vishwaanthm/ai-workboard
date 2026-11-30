@@ -137,6 +137,44 @@ Resources:
               Value: same-site
               Override: true
 
+  # The site is a single-page app: every page is index.html and the browser works out which page to show. This runs at
+  # the edge before the request reaches S3. A known page address gets index.html; a file (anything with a dot in its
+  # last part) goes to S3 as it is; any other address gets a real 404, so search engines and link checkers see an
+  # unknown URL as missing instead of a normal page. The page names must match the routes in src/routes.tsx (a test
+  # compares the two, so adding a route without adding it here fails the build).
+  RouteFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub ai-workboard-${AWS::AccountId}-routes
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serve the app for known pages and a real 404 for unknown addresses
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        var PAGES = { course: 1, learn: 1, labs: 1, quiz: 1, certificate: 1, login: 1, register: 1, auth: 1, dashboard: 1 };
+        var NOT_FOUND = '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Page not found | AI Workboard</title></head><body style="font:16px/1.5 system-ui,sans-serif;background:#0b1b1a;color:#e8f1ef;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px"><main><h1>Page not found</h1><p>The page you asked for does not exist. It may have moved, or the link may be wrong.</p><p><a style="color:#8fe0d6" href="/">Go to the home page</a></p></main></body></html>';
+        function handler(event) {
+          var request = event.request;
+          var uri = request.uri;
+          if (uri === '/') return request;
+          var last = uri.substring(uri.lastIndexOf('/') + 1);
+          if (last.indexOf('.') !== -1) return request;
+          var first = uri.split('/')[1];
+          if (Object.prototype.hasOwnProperty.call(PAGES, first)) {
+            request.uri = '/index.html';
+            return request;
+          }
+          return {
+            statusCode: 404,
+            statusDescription: 'Not Found',
+            headers: {
+              'content-type': { value: 'text/html; charset=utf-8' },
+              'cache-control': { value: 'no-store' }
+            },
+            body: NOT_FOUND
+          };
+        }
+
   SiteOac:
     Type: AWS::CloudFront::OriginAccessControl
     Properties:
@@ -206,14 +244,19 @@ Resources:
           CachedMethods: [GET, HEAD]
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt RouteFunction.FunctionARN
+        # Known pages are answered by RouteFunction, so what reaches these rules is a file that is not there (S3 says
+        # 403 for a missing key without list permission) or a denied video: a real 404 with a plain page, never the app.
         CustomErrorResponses:
           - ErrorCode: 403
-            ResponseCode: 200
-            ResponsePagePath: /index.html
+            ResponseCode: 404
+            ResponsePagePath: /404.html
             ErrorCachingMinTTL: 10
           - ErrorCode: 404
-            ResponseCode: 200
-            ResponsePagePath: /index.html
+            ResponseCode: 404
+            ResponsePagePath: /404.html
             ErrorCachingMinTTL: 10
         Aliases: !If [HasAlias, [!Ref DomainName], !Ref 'AWS::NoValue']
         ViewerCertificate: !If

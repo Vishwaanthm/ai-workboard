@@ -163,7 +163,7 @@ file into IAM yourself would point at the wrong account's ARNs and be refused (i
 | SNS topic `<stack>-alerts` | Email for alarms and for AccessDenied alerts. |
 | EventBridge rules | One mails AccessDenied by a LearnerLab session for the services in `AlertEventSources`. One keeps every AccessDenied in the log group `/aws/events/<stack>-lab-access-denied` (30 days) with no email. |
 | CloudWatch alarms and metric filters | Lambda errors and throttles, API 5xx and 4xx, table throttling, global cap reached, many limit hits, token size above 60. |
-| Budget `<stack>-monthly` | Whole-account monthly cost, mail at 50, 80 and 100 percent actual and 100 percent forecast. Alerts only; it does not stop spend. Switch off with `CreateBudget=false`. |
+| Budget `<stack>-monthly` | Whole-account monthly cost, mail at 50, 80 and 100 percent actual and 100 percent forecast. At 100 percent actual it also stops new lab sessions: a budget action attaches `ai-workboard-lab-stop-new-sessions` (a deny on assuming the learner role) to the lab-session function role. Running labs end within the hour. Detach that policy to start labs again. Turn the stop off with `StopLabsAtBudget=false`; switch the whole budget off with `CreateBudget=false`. |
 | Trail and log bucket | Only with `CreateTrail=true` (default off, the Organization may already have a trail). |
 
 The stack refuses any Region other than `ap-southeast-2`. Prompts are never stored anywhere, and Bedrock model
@@ -270,8 +270,9 @@ under the 1,600 character cap of the backend and the 2,048 character STS limit.
    exposure is Bedrock spend on those models and writing logs under `bedrock-demo-*`. There is no cross region
    inference profile access.
 4. **No cost caps in IAM.** IAM cannot limit a function's timeout, memory or concurrency, or how often it is invoked.
-   The only controls are the budget alerts (alerts, not a stop), the daily session caps and the emergency stop
-   (revoke the learner role's sessions).
+   The controls are the budget (alerts, and at 100 percent actual a stop on new lab sessions), the per-learner and
+   global daily session caps and the emergency stop (revoke the learner role's sessions). A lab already running can
+   still use memory and time until it ends within the hour.
 5. **An untagged function named `bedrock-demo-*`** that someone else creates could be tagged `lab=bedrock-lab` and taken
    over by a learner, the same limit as untagged guardrails (see the guardrail tag check above). IAM cannot close this
    without breaking creation: when a function is created with tags, Lambda authorises `lambda:TagResource` while the
@@ -342,6 +343,7 @@ No default means you must choose a value.
 | `AlertEventSources` | bedrock, iam, sts, s3, kms, ec2, lambda, dynamodb, cloudformation, organizations, secretsmanager, ssm | Event sources (full names such as `bedrock.amazonaws.com`, comma separated, no spaces) that send an email. The console makes many denied calls to other services on every page load, so only this list mails. |
 | `CreateTrail` | `false` | Create a trail and bucket |
 | `CreateBudget` | `true` | Create the budget |
+| `StopLabsAtBudget` | `true` | At 100 percent of the budget, stop new lab sessions (needs `CreateBudget`) |
 | `LambdaReservedConcurrency` | `-1` | `-1` = none. A new account may have no spare concurrency. |
 | `LogRetentionDays` | 90 | Lambda and API access logs |
 

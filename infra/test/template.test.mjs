@@ -156,6 +156,7 @@ describe('parameters', () => {
         'AlertEventSources',
         'CreateTrail',
         'CreateBudget',
+        'StopLabsAtBudget',
         'LambdaReservedConcurrency',
         'LogRetentionDays',
       ].sort(),
@@ -994,6 +995,49 @@ describe('budget', () => {
       expect(n.Subscribers).toEqual([{ SubscriptionType: 'EMAIL', Address: 'owner@example.com' }])
       expect(n.Notification.ThresholdType).toBe('PERCENTAGE')
     }
+  })
+
+  describe('the spending stop', () => {
+    const stop = ['StopLabsPolicy', 'BudgetActionRole', 'StopLabsAction']
+
+    it('is on by default, needs the budget, and can be switched off', () => {
+      expect(defaultParams(template).StopLabsAtBudget).toBe('true')
+      expect(template.Conditions.StopAtBudget).toEqual({
+        'Fn::And': [
+          { 'Fn::Equals': [{ Ref: 'CreateBudget' }, 'true'] },
+          { 'Fn::Equals': [{ Ref: 'StopLabsAtBudget' }, 'true'] },
+        ],
+      })
+      for (const name of stop) expect(R[name].Condition, name).toBe('StopAtBudget')
+    })
+
+    it('stops new lab sessions at 100 percent of actual spending, automatically, by denying the learner role to the session function', () => {
+      const action = resolveWith(R.StopLabsAction.Properties)
+      expect(action).toMatchObject({
+        NotificationType: 'ACTUAL',
+        ActionType: 'APPLY_IAM_POLICY',
+        ActionThreshold: { Value: 100, Type: 'PERCENTAGE' },
+        ApprovalModel: 'AUTOMATIC',
+        Subscribers: [{ Type: 'EMAIL', Address: 'owner@example.com' }],
+      })
+      expect(R.StopLabsAction.Properties.BudgetName).toEqual({ Ref: 'MonthlyBudget' })
+      // It acts on the session function's role, and never on the learner role itself.
+      expect(action.Definition.IamActionDefinition.Roles).toEqual(['ai-workboard-lab-session-fn'])
+      const policy = resolveWith(R.StopLabsPolicy.Properties).PolicyDocument.Statement
+      expect(policy).toHaveLength(1)
+      expect(policy[0]).toMatchObject({ Effect: 'Deny', Action: 'sts:AssumeRole' })
+      expect(policy[0].Resource).toMatch(/:role\/ai-workboard-lab-learner$/)
+    })
+
+    it('gives Budgets only the right to attach and detach that one policy on that one role', () => {
+      const role = resolveWith(R.BudgetActionRole.Properties)
+      expect(role.AssumeRolePolicyDocument.Statement[0].Principal).toEqual({ Service: 'budgets.amazonaws.com' })
+      expect(role.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals['aws:SourceAccount']).toBeTruthy()
+      const [grant] = role.Policies[0].PolicyDocument.Statement
+      expect(grant.Action.sort()).toEqual(['iam:AttachRolePolicy', 'iam:DetachRolePolicy'])
+      expect(grant.Resource).toMatch(/:role\/ai-workboard-lab-session-fn$/)
+      expect(grant.Condition.ArnEquals['iam:PolicyARN']).toBe('REF:StopLabsPolicy')
+    })
   })
 })
 

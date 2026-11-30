@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 import { courseData } from '@/data'
 import type { Episode } from '@/data/types'
+import { storageKeys } from '@/lib/storage'
 import {
   certificateFor,
   cloneData,
@@ -401,7 +402,7 @@ describe('dashboard', () => {
     const dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'Reset progress' }))
     await waitFor(() => expect(screen.getByText('You have not started yet')).toBeInTheDocument())
-    expect(window.localStorage.getItem(`awb:v1:progress:${LEARNER.email}`)).toBeNull()
+    expect(window.localStorage.getItem(storageKeys.progress(LEARNER.email))).toBeNull()
   })
 
   it('refreshes when another tab changes storage', async () => {
@@ -409,11 +410,11 @@ describe('dashboard', () => {
     renderApp('/dashboard')
     await heading(`Welcome back, ${LEARNER.name}`)
     window.localStorage.setItem(
-      `awb:v1:progress:${LEARNER.email}`,
+      storageKeys.progress(LEARNER.email),
       JSON.stringify({ completedEpisodes: [1], labSteps: {}, quizzes: {}, certificate: null }),
     )
     act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: `awb:v1:progress:${LEARNER.email}` }))
+      window.dispatchEvent(new StorageEvent('storage', { key: storageKeys.progress(LEARNER.email) }))
     })
     expect(await screen.findByText('1 of 5 required episodes complete')).toBeInTheDocument()
   })

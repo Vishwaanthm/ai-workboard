@@ -94,8 +94,11 @@ Things learned the hard way:
   `VideoLock=disabled`.
 - Delete a change set you will not run (`delete-change-set`), so nobody runs it by mistake.
 - The stack parameters `VideoKeyGroupId` and `VideoApiDomain` come from the outputs of `ai-workboard-video`.
-- CloudFront turns 403 and 404 into `index.html` (the single-page site), which is why the pass service answers a
-  denial with HTTP 200 and `{"ok":false}`.
+- A small CloudFront Function (`RouteFunction` in `infra/site.yaml`) serves `index.html` for the app's known pages and
+  answers any other address with a real 404. CloudFront turns a 403 or 404 from the origin (a missing file, a denied
+  video) into a real 404 with `/404.html`. That rule covers every origin, including the pass service, which is why the
+  pass service answers a denial with HTTP 200 and `{"ok":false}`. When you add a page route to `src/routes.tsx`, add its
+  first path part to `PAGES` in that function too (a test fails until you do).
 - Service Control Policy: most services are Sydney-only; CloudFormation and SNS are denied in us-east-1.
 
 ## Video lock: how the pass works, and key rotation

@@ -17,7 +17,8 @@ import {
 } from '@/lib/progress'
 import { safeNext } from '@/lib/redirect'
 import { emptyProgress, validateProgress } from '@/lib/schema'
-import { readJSON, storageKeys, writeJSON } from '@/lib/storage'
+import { loadProgress } from '@/context/AppState'
+import { migrateLegacyKeys, readJSON, storageKeys, writeJSON } from '@/lib/storage'
 import { partSpans } from '@/lib/utils'
 import { parseTimestamp, parseVtt } from '@/lib/vtt'
 import {
@@ -388,6 +389,63 @@ describe('site links', () => {
     expect(linkKind('/\\evil.example')).toBeNull()
     expect(linkKind('https://example.com/x')).toBe('external')
     expect(linkKind('javascript:alert(1)')).toBeNull()
+  })
+})
+
+describe('storage key names', () => {
+  const EMAIL = 'asha@example.com'
+  const progressJson = JSON.stringify({ completedEpisodes: [1], labSteps: {}, quizzes: {}, certificate: null, watch: {} })
+
+  it('do not contain the email address, and are the same for the same learner in any letter case', () => {
+    for (const key of [storageKeys.progress(EMAIL), storageKeys.labSession(EMAIL)]) {
+      expect(key).not.toContain('asha')
+      expect(key).not.toContain('@')
+    }
+    expect(storageKeys.progress(' Asha@Example.com ')).toBe(storageKeys.progress(EMAIL))
+    expect(storageKeys.progress(EMAIL)).not.toBe(storageKeys.progress('ben@example.com'))
+    expect(storageKeys.progress(EMAIL)).not.toBe(storageKeys.labSession(EMAIL))
+  })
+
+  it('move the progress and lab session an older version saved under the email, once', () => {
+    window.localStorage.clear()
+    window.localStorage.setItem(`awb:v1:progress:${EMAIL}`, progressJson)
+    window.localStorage.setItem(`awb:v1:labsession:${EMAIL}`, '{"sessionId":"lab-1"}')
+    migrateLegacyKeys(EMAIL)
+    expect(window.localStorage.getItem(storageKeys.progress(EMAIL))).toBe(progressJson)
+    expect(window.localStorage.getItem(storageKeys.labSession(EMAIL))).toBe('{"sessionId":"lab-1"}')
+    expect(window.localStorage.getItem(`awb:v1:progress:${EMAIL}`)).toBeNull()
+    expect(window.localStorage.getItem(`awb:v1:labsession:${EMAIL}`)).toBeNull()
+    // Nothing is left carrying the address in a key name, and a second run changes nothing.
+    expect(Object.keys(window.localStorage).some((k) => k.includes('@'))).toBe(false)
+    migrateLegacyKeys(EMAIL)
+    expect(window.localStorage.getItem(storageKeys.progress(EMAIL))).toBe(progressJson)
+  })
+
+  it('keep the newer record when both exist, and lose nothing when the copy cannot be saved', () => {
+    window.localStorage.clear()
+    window.localStorage.setItem(storageKeys.progress(EMAIL), '"newer"')
+    window.localStorage.setItem(`awb:v1:progress:${EMAIL}`, '"older"')
+    migrateLegacyKeys(EMAIL)
+    expect(window.localStorage.getItem(storageKeys.progress(EMAIL))).toBe('"newer"')
+    expect(window.localStorage.getItem(`awb:v1:progress:${EMAIL}`)).toBeNull()
+
+    window.localStorage.clear()
+    window.localStorage.setItem(`awb:v1:progress:${EMAIL}`, progressJson)
+    const realSet = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith('awb:v1:progress:')) throw new DOMException('full', 'QuotaExceededError')
+      realSet.call(this, key, value)
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    migrateLegacyKeys(EMAIL)
+    expect(window.localStorage.getItem(`awb:v1:progress:${EMAIL}`)).toBe(progressJson) // still there to retry
+  })
+
+  it('reach a learner whose progress was saved under the old name, through the app', () => {
+    window.localStorage.clear()
+    window.localStorage.setItem(`awb:v1:progress:${EMAIL}`, progressJson)
+    const loaded = loadProgress(EMAIL, courseData)
+    expect(loaded.completedEpisodes).toEqual([1])
   })
 })
 

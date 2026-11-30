@@ -137,6 +137,11 @@ Parameters:
     Default: 'true'
     AllowedValues: ['true', 'false']
     Description: Create the monthly budget. Switch off if the Organization blocks Budgets.
+  StopLabsAtBudget:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: When actual spending reaches the whole monthly budget, stop new lab sessions from starting (needs CreateBudget true). Detach the policy ai-workboard-lab-stop-new-sessions from the lab-session function role to start labs again. false keeps the budget as alerts only.
   LambdaReservedConcurrency:
     Type: Number
     Default: -1
@@ -154,6 +159,7 @@ Conditions:
   HasHaiku: !Equals [!Ref ModelSet, 'nova-haiku']
   HasReservedConcurrency: !Not [!Equals [!Ref LambdaReservedConcurrency, '-1']]
   HasBudget: !Equals [!Ref CreateBudget, 'true']
+  StopAtBudget: !And [!Equals [!Ref CreateBudget, 'true'], !Equals [!Ref StopLabsAtBudget, 'true']]
   HasTrail: !Equals [!Ref CreateTrail, 'true']
 
 Resources:
@@ -1268,7 +1274,8 @@ Resources:
       Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
 
   # ---------------------------------------------------------------- budget
-  # Alerts only; covers the whole (shared) account.
+  # Alerts by email at 50, 80 and 100 percent; at 100 percent actual it also stops new lab sessions (StopLabsAction
+  # below). Covers the whole (shared) account.
   MonthlyBudget:
     Type: AWS::Budgets::Budget
     Condition: HasBudget
@@ -1309,6 +1316,67 @@ Resources:
             ThresholdType: PERCENTAGE
           Subscribers:
             - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+
+  # When actual spending reaches the whole budget, Budgets attaches this deny to the lab-session function's role, so no
+  # new lab session can start (the function can no longer assume the learner role). Sessions already running keep their
+  # credentials until they expire, at most an hour. To start labs again, detach the policy from the role (or raise the
+  # budget). Switch it off with StopLabsAtBudget=false to keep the budget as alerts only.
+  StopLabsPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Condition: StopAtBudget
+    Properties:
+      ManagedPolicyName: ai-workboard-lab-stop-new-sessions
+      Description: Attached by the budget action at 100 percent of the monthly budget. Denies starting new lab sessions. Detach it to start labs again.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: StopNewLabSessions
+            Effect: Deny
+            Action: sts:AssumeRole
+            Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-learner'
+
+  BudgetActionRole:
+    Type: AWS::IAM::Role
+    Condition: StopAtBudget
+    Properties:
+      RoleName: ai-workboard-lab-budget-action
+      Description: Lets AWS Budgets attach and detach the stop policy on the lab-session function role, and nothing else.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: budgets.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' }
+      Policies:
+        - PolicyName: attach-stop-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/ai-workboard-lab-session-fn'
+                Condition:
+                  ArnEquals: { 'iam:PolicyARN': !Ref StopLabsPolicy }
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  StopLabsAction:
+    Type: AWS::Budgets::BudgetsAction
+    Condition: StopAtBudget
+    Properties:
+      BudgetName: !Ref MonthlyBudget
+      NotificationType: ACTUAL
+      ActionType: APPLY_IAM_POLICY
+      ActionThreshold: { Value: 100, Type: PERCENTAGE }
+      ApprovalModel: AUTOMATIC
+      ExecutionRoleArn: !GetAtt BudgetActionRole.Arn
+      Definition:
+        IamActionDefinition:
+          PolicyArn: !Ref StopLabsPolicy
+          Roles: [ai-workboard-lab-session-fn]
+      Subscribers:
+        - { Type: EMAIL, Address: !Ref AlertEmail }
 
   # ---------------------------------------------------------------- optional trail
   # Off by default: the Organization may already run a trail. The ARN is built from the stack name (no cycle).

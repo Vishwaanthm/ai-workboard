@@ -19,6 +19,7 @@ import {
 import {
   STORAGE_PREFIX,
   isStorageAvailable,
+  migrateLegacyKeys,
   readJSON,
   removeKey,
   storageKeys,
@@ -52,6 +53,8 @@ export interface AppStateValue {
 export const AppStateContext = createContext<AppStateValue | null>(null)
 
 export function loadProgress(email: string, data: CourseData): Progress {
+  // Keys saved by an older version carry the email address in their name; move them to the opaque names first.
+  migrateLegacyKeys(email)
   return readJSON(storageKeys.progress(email), emptyProgress(), (v) => validateProgress(v, { email, data }))
 }
 

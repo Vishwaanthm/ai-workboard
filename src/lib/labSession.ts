@@ -8,7 +8,7 @@
  * - The browser chooses nothing: no model, role, region or duration is sent. The body is empty.
  * - Loaded only with the lab panel, so it stays out of the entry bundle.
  */
-import { STORAGE_PREFIX, readJSON, removeKey, writeJSON } from './storage'
+import { readJSON, removeKey, storageKeys, writeJSON } from './storage'
 
 export const LAB_ERROR_CODES = [
   'bad_request',
@@ -251,7 +251,7 @@ export interface StoredSession {
   endsAt?: number
 }
 
-const storedKey = (email: string) => `${STORAGE_PREFIX}labsession:${email.trim().toLowerCase()}`
+const storedKey = (email: string) => storageKeys.labSession(email)
 
 function validateStored(v: unknown): StoredSession | null {
   if (!isRecord(v)) return null

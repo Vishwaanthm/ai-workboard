@@ -38,24 +38,32 @@ export function HeroField({ hostRef }: { hostRef: RefObject<HTMLElement | null> 
     const canvas = canvasRef.current
     if (!host || !canvas) return
     let cancelled = false
-    import('./heroFieldGL')
-      .then(({ createHeroField }) => {
-        if (cancelled) return
-        const field = createHeroField(canvas, host, {
-          animate: animateRef.current,
-          finePointer: window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false,
-          onReady: () => setStatus('ready'),
-          onLost: () => setStatus('lost'),
-          onRestored: () => setStatus('ready'),
+    const start = () => {
+      import('./heroFieldGL')
+        .then(({ createHeroField }) => {
+          if (cancelled) return
+          const field = createHeroField(canvas, host, {
+            animate: animateRef.current,
+            finePointer: window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false,
+            onReady: () => setStatus('ready'),
+            onLost: () => setStatus('lost'),
+            onRestored: () => setStatus('ready'),
+          })
+          fieldRef.current = field
+          if (!field) setStatus('unsupported')
         })
-        fieldRef.current = field
-        if (!field) setStatus('unsupported')
-      })
-      .catch(() => {
-        if (!cancelled) setStatus('unsupported')
-      })
+        .catch(() => {
+          if (!cancelled) setStatus('unsupported')
+        })
+    }
+    // The field is decoration: start it when the browser has nothing better to do, so the page's own scripts and
+    // first paint are not held up by shader setup. (A timer stands in where requestIdleCallback does not exist.)
+    const idle = window.requestIdleCallback?.(start, { timeout: 2500 })
+    const timer = idle === undefined ? window.setTimeout(start, 300) : undefined
     return () => {
       cancelled = true
+      if (idle !== undefined) window.cancelIdleCallback?.(idle)
+      if (timer !== undefined) window.clearTimeout(timer)
       fieldRef.current?.destroy()
       fieldRef.current = null
     }
