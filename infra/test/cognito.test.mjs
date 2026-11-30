@@ -31,6 +31,31 @@ describe('cognito.yaml', () => {
     }
   })
 
+  it('can send its emails through SES, and uses Cognito\'s own sender until that is set up', () => {
+    const pool = cognito.Resources.UserPool.Properties
+    expect(cognito.Parameters.SesSourceArn.Default).toBe('')
+    expect(cognito.Parameters.SesFromAddress.Default).toBe('')
+    expect(cognito.Conditions.UseSes).toEqual({
+      'Fn::And': [
+        { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'SesSourceArn' }, ''] }] },
+        { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'SesFromAddress' }, ''] }] },
+      ],
+    })
+    expect(pool.EmailConfiguration['Fn::If']).toEqual([
+      'UseSes',
+      { EmailSendingAccount: 'DEVELOPER', SourceArn: { Ref: 'SesSourceArn' }, From: { Ref: 'SesFromAddress' } },
+      { Ref: 'AWS::NoValue' },
+    ])
+    const arn = new RegExp(cognito.Parameters.SesSourceArn.AllowedPattern)
+    expect(arn.test('')).toBe(true)
+    expect(arn.test('arn:aws:ses:ap-southeast-2:123456789012:identity/no-reply@example.com')).toBe(true)
+    expect(arn.test('arn:aws:s3:::bucket')).toBe(false)
+    const from = new RegExp(cognito.Parameters.SesFromAddress.AllowedPattern)
+    for (const ok of ['', 'no-reply@example.com', 'AI Workboard <no-reply@example.com>']) expect(from.test(ok), ok).toBe(true)
+    for (const bad of ['not an address', 'a@b', 'x <y>']) expect(from.test(bad), bad).toBe(false)
+    expect(cognito.Rules.SesNeedsAFromAddress.RuleCondition).toEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'SesSourceArn' }, ''] }] })
+  })
+
   it('uses the authorization code flow with no client secret', () => {
     expect(client.AllowedOAuthFlows).toEqual(['code'])
     expect(client.GenerateSecret).toBe(false)

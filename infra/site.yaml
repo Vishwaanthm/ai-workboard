@@ -9,7 +9,19 @@ Parameters:
   CertificateArn:
     Type: String
     Default: ''
-    Description: ACM certificate ARN in us-east-1 that covers DomainName. Required when DomainName is set.
+    Description: ACM certificate ARN in us-east-1 that covers DomainName (and ApexDomainName when that is set). Required when DomainName is set.
+  WebAclArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws:wafv2:us-east-1:[0-9]{12}:global/webacl/[A-Za-z0-9_-]+/[a-f0-9-]+)?$'
+    ConstraintDescription: Empty, or the WebAclArn output of infra/site-waf.yaml (a global web ACL in us-east-1).
+    Description: Optional AWS WAF web ACL (from infra/site-waf.yaml) that rate-limits each IP address in front of the site and the video pass API. Empty means no firewall.
+  ApexDomainName:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([a-z0-9-]+\.)+[a-z]{2,}$|^$'
+    ConstraintDescription: A bare domain such as fdeinaws.com, or empty.
+    Description: Optional bare domain (for example fdeinaws.com) that should redirect to DomainName over https. It becomes a second alias of the distribution, so the certificate must cover it and its DNS record must point at the distribution. Leave empty until that DNS is ready.
 
   # What the content security policy lets the page connect to besides itself. The defaults allow any host of that kind
   # in the region (the safe setting before the exact hosts are known). For the live site pass the exact hosts, for
@@ -46,6 +58,13 @@ Parameters:
 # when an update RUNS (a change-set preview can still look fine), refuses it, and rolls back with the lock in place.
 # Tested on a scratch stack on 2026-11-25.
 Rules:
+  ApexNeedsTheDomain:
+    RuleCondition: !Not [!Equals [!Ref ApexDomainName, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DomainName, '']]
+        AssertDescription: ApexDomainName redirects to DomainName, so DomainName must be set too.
+      - Assert: !Not [!Equals [!Ref CertificateArn, '']]
+        AssertDescription: ApexDomainName needs a CertificateArn that covers it.
   VideoLockNeedsItsSettings:
     RuleCondition: !Equals [!Ref VideoLock, enabled]
     Assertions:
@@ -56,6 +75,8 @@ Rules:
 
 Conditions:
   HasAlias: !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
+  HasWebAcl: !Not [!Equals [!Ref WebAclArn, '']]
+  HasApex: !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']], !Not [!Equals [!Ref ApexDomainName, '']]]
   # Lock /videos/* behind a signed cookie and route /video-access* to the pass API.
   HasVideoGate: !Equals [!Ref VideoLock, enabled]
 
@@ -150,12 +171,36 @@ Resources:
       FunctionConfig:
         Comment: Serve the app for known pages and a real 404 for unknown addresses
         Runtime: cloudfront-js-2.0
-      FunctionCode: |
+      FunctionCode: !Sub |
+        var APEX = '${ApexDomainName}';
+        var WWW = '${DomainName}';
         var PAGES = { course: 1, learn: 1, labs: 1, quiz: 1, certificate: 1, login: 1, register: 1, auth: 1, dashboard: 1 };
         var NOT_FOUND = '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Page not found | AI Workboard</title></head><body style="font:16px/1.5 system-ui,sans-serif;background:#0b1b1a;color:#e8f1ef;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px"><main><h1>Page not found</h1><p>The page you asked for does not exist. It may have moved, or the link may be wrong.</p><p><a style="color:#8fe0d6" href="/">Go to the home page</a></p></main></body></html>';
         function handler(event) {
           var request = event.request;
           var uri = request.uri;
+          var host = request.headers.host ? request.headers.host.value : '';
+          if (APEX !== '' && host === APEX) {
+            // The bare domain sends visitors to the www address over https, keeping the path and query string.
+            var parts = [];
+            var query = request.querystring || {};
+            for (var key in query) {
+              var item = query[key];
+              if (item.multiValue) {
+                for (var i = 0; i < item.multiValue.length; i++) parts.push(key + '=' + item.multiValue[i].value);
+              } else {
+                parts.push(key + '=' + item.value);
+              }
+            }
+            return {
+              statusCode: 301,
+              statusDescription: 'Moved Permanently',
+              headers: {
+                location: { value: 'https://' + WWW + uri + (parts.length ? '?' + parts.join('&') : '') },
+                'cache-control': { value: 'max-age=3600' }
+              }
+            };
+          }
           if (uri === '/') return request;
           var last = uri.substring(uri.lastIndexOf('/') + 1);
           if (last.indexOf('.') !== -1) return request;
@@ -191,6 +236,7 @@ Resources:
       DistributionConfig:
         Enabled: true
         Comment: AI Workboard static site
+        WebACLId: !If [HasWebAcl, !Ref WebAclArn, !Ref 'AWS::NoValue']
         DefaultRootObject: index.html
         HttpVersion: http2and3
         IPV6Enabled: true
@@ -258,7 +304,10 @@ Resources:
             ResponseCode: 404
             ResponsePagePath: /404.html
             ErrorCachingMinTTL: 10
-        Aliases: !If [HasAlias, [!Ref DomainName], !Ref 'AWS::NoValue']
+        Aliases: !If
+          - HasAlias
+          - !If [HasApex, [!Ref DomainName, !Ref ApexDomainName], [!Ref DomainName]]
+          - !Ref 'AWS::NoValue'
         ViewerCertificate: !If
           - HasAlias
           - AcmCertificateArn: !Ref CertificateArn

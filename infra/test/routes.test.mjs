@@ -6,8 +6,12 @@ import { loadTemplate } from './cfn-schema.mjs'
 
 const site = loadTemplate(new URL('../site.yaml', import.meta.url))
 const fnResource = site.Resources.RouteFunction.Properties
-// The function body is plain JavaScript in the template: run it as CloudFront would.
-const handler = new Function(`${fnResource.FunctionCode}\nreturn handler`)()
+// The function body is plain JavaScript in the template (with the two host names filled in by Fn::Sub): run it as
+// CloudFront would.
+const source = fnResource.FunctionCode['Fn::Sub']
+const build = (apex = '', www = '') =>
+  new Function(`${source.replaceAll('${ApexDomainName}', apex).replaceAll('${DomainName}', www)}\nreturn handler`)()
+const handler = build() // no apex domain: the page and 404 rules only
 const run = (uri) => handler({ request: { uri, method: 'GET', headers: {} } })
 
 describe('RouteFunction', () => {
@@ -60,8 +64,69 @@ describe('RouteFunction', () => {
     )
     expect(first.size).toBeGreaterThan(5)
     for (const segment of first) expect(run(`/${segment}`).uri, `/${segment}`).toBe('/index.html')
-    const listed = [...fnResource.FunctionCode.match(/var PAGES = \{([^}]*)\}/)[1].matchAll(/(\w+):\s*1/g)].map((m) => m[1])
+    const listed = [...source.match(/var PAGES = \{([^}]*)\}/)[1].matchAll(/(\w+):\s*1/g)].map((m) => m[1])
     expect([...listed].sort()).toEqual([...first].sort())
+  })
+
+  describe('the bare domain', () => {
+    const apexHandler = build('fdeinaws.com', 'www.fdeinaws.com')
+    const at = (host, uri, querystring = {}) =>
+      apexHandler({ request: { uri, method: 'GET', headers: { host: { value: host } }, querystring } })
+
+    it('redirects to the www address over https with a 301, keeping the path and query string', () => {
+      const home = at('fdeinaws.com', '/')
+      expect(home.statusCode).toBe(301)
+      expect(home.headers.location.value).toBe('https://www.fdeinaws.com/')
+      expect(at('fdeinaws.com', '/learn/3').headers.location.value).toBe('https://www.fdeinaws.com/learn/3')
+      expect(at('fdeinaws.com', '/course', { a: { value: '1' }, b: { value: '2' } }).headers.location.value).toBe(
+        'https://www.fdeinaws.com/course?a=1&b=2',
+      )
+      expect(at('fdeinaws.com', '/x', { t: { value: '1', multiValue: [{ value: '1' }, { value: '2' }] } }).headers.location.value).toBe(
+        'https://www.fdeinaws.com/x?t=1&t=2',
+      )
+      // The target is always https and always the www host, never taken from the request.
+      expect(at('fdeinaws.com', '//evil.example/x').headers.location.value).toMatch(/^https:\/\/www\.fdeinaws\.com\//)
+    })
+
+    it('leaves the www address, the CloudFront address and every other host to the normal rules', () => {
+      expect(at('www.fdeinaws.com', '/course').uri).toBe('/index.html')
+      expect(at('www.fdeinaws.com', '/qa-missing').statusCode).toBe(404)
+      expect(at('d2bc5nqm701msc.cloudfront.net', '/').uri).toBe('/')
+    })
+
+    it('does nothing about a bare domain until one is configured', () => {
+      const off = build('', 'www.fdeinaws.com')
+      expect(off({ request: { uri: '/', method: 'GET', headers: { host: { value: 'fdeinaws.com' } } } }).uri).toBe('/')
+    })
+
+    it('adds the apex as a second alias only when a domain, a certificate and the apex are all set', () => {
+      expect(site.Conditions.HasApex).toEqual({
+        'Fn::And': [
+          { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'DomainName' }, ''] }] },
+          { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'CertificateArn' }, ''] }] },
+          { 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'ApexDomainName' }, ''] }] },
+        ],
+      })
+      const aliases = site.Resources.SiteDistribution.Properties.DistributionConfig.Aliases['Fn::If']
+      expect(aliases[0]).toBe('HasAlias')
+      expect(aliases[1]['Fn::If']).toEqual([
+        'HasApex',
+        [{ Ref: 'DomainName' }, { Ref: 'ApexDomainName' }],
+        [{ Ref: 'DomainName' }],
+      ])
+      expect(site.Parameters.ApexDomainName.Default).toBe('')
+      const valid = new RegExp(site.Parameters.ApexDomainName.AllowedPattern)
+      expect(valid.test('fdeinaws.com')).toBe(true)
+      expect(valid.test('')).toBe(true)
+      expect(valid.test('https://fdeinaws.com')).toBe(false)
+      expect(valid.test("a.com'; x")).toBe(false)
+    })
+
+    it('refuses an apex without the domain it redirects to, or without a certificate', () => {
+      const rule = site.Rules.ApexNeedsTheDomain
+      expect(rule.RuleCondition).toEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'ApexDomainName' }, ''] }] })
+      expect(rule.Assertions).toHaveLength(2)
+    })
   })
 
   it('maps a missing file or a denied video to a real 404 with the static page', () => {

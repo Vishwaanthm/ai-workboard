@@ -24,6 +24,18 @@ Parameters:
     Default: ''
     Description: Optional local development address, with a trailing slash (http://localhost:5173/), allowed as a second sign-in return address. Leave empty in production so localhost is not a trusted return address.
     AllowedPattern: '^(http://localhost:[0-9]+/)?$'
+  SesSourceArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws:ses:[a-z0-9-]+:[0-9]{12}:identity/.+)?$'
+    ConstraintDescription: Empty, or the ARN of a verified Amazon SES identity (arn:aws:ses:<region>:<account>:identity/<address or domain>).
+    Description: Optional verified Amazon SES identity that sends the sign-up and password-reset emails. Empty uses Cognito's built-in sender, which has a small daily quota (about 50 emails a day) that open sign-up can use up. The SES account must be out of the sandbox.
+  SesFromAddress:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+|[^<>@]+ <[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>)?$'
+    ConstraintDescription: Empty, an address such as no-reply@example.com, or "Name <no-reply@example.com>".
+    Description: The From address for those emails. Must belong to the SES identity above. Required when SesSourceArn is set.
   GoogleClientId:
     Type: String
     Default: ''
@@ -49,7 +61,15 @@ Parameters:
       Who may sign in with Microsoft. Personal accounts: the default (consumers). Your own organisation:
       https://login.microsoftonline.com/<your tenant ID>/v2.0
 
+Rules:
+  SesNeedsAFromAddress:
+    RuleCondition: !Not [!Equals [!Ref SesSourceArn, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SesFromAddress, '']]
+        AssertDescription: SesFromAddress is required when SesSourceArn is set.
+
 Conditions:
+  UseSes: !And [!Not [!Equals [!Ref SesSourceArn, '']], !Not [!Equals [!Ref SesFromAddress, '']]]
   HasDevUrl: !Not [!Equals [!Ref DevUrl, '']]
   HasExtraSiteUrl: !Not [!Equals [!Ref ExtraSiteUrl, '']]
   HasGoogle: !And [!Not [!Equals [!Ref GoogleClientId, '']], !Not [!Equals [!Ref GoogleClientSecret, '']]]
@@ -64,6 +84,14 @@ Resources:
       AutoVerifiedAttributes: [email]
       MfaConfiguration: 'OFF'
       DeletionProtection: ACTIVE
+      # Cognito's own sender allows only a few dozen emails a day in total, so a burst of sign-ups can leave real
+      # learners without their verification code. Sending through SES removes that limit.
+      EmailConfiguration: !If
+        - UseSes
+        - EmailSendingAccount: DEVELOPER
+          SourceArn: !Ref SesSourceArn
+          From: !Ref SesFromAddress
+        - !Ref 'AWS::NoValue'
       AccountRecoverySetting:
         RecoveryMechanisms:
           - Name: verified_email

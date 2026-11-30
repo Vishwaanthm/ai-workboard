@@ -157,6 +157,10 @@ describe('parameters', () => {
         'CreateTrail',
         'CreateBudget',
         'StopLabsAtBudget',
+        'LimitLabFunctions',
+        'LabFunctionMaxMemoryMb',
+        'LabFunctionMaxTimeoutSec',
+        'LabFunctionMaxConcurrency',
         'LambdaReservedConcurrency',
         'LogRetentionDays',
       ].sort(),
@@ -774,8 +778,9 @@ describe('HTTP API', () => {
   })
 
   it('lets API Gateway call the Lambda for each route and nothing else', () => {
+    // Only the permissions that let API Gateway in (the guard's EventBridge permission is checked with the guard).
     const arns = Object.values(R)
-      .filter((r) => r.Type === 'AWS::Lambda::Permission')
+      .filter((r) => r.Type === 'AWS::Lambda::Permission' && r.Properties.Principal === 'apigateway.amazonaws.com')
       .map((r) => JSON.stringify(r.Properties.SourceArn))
     expect(arns).toHaveLength(3)
     for (const verb of ['POST', 'DELETE', 'GET']) {

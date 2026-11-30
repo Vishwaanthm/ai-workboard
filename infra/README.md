@@ -541,3 +541,15 @@ leaves Sydney, that the only services allowed are Bedrock, the SageMaker hub lis
 (Lambda, IAM read plus one PassRole, CloudWatch Logs and metrics) with no IAM write, that the Lambda roles have no
 wildcard action, the CORS origins, the budget, the optional trail, and that the session policy built by the backend
 only uses ARNs the role policy allows.
+
+## Hardening options added on 2026-11-30 (none are deployed yet)
+
+Each one is off or harmless until you pass its setting. All are covered by offline tests in `infra/test/`.
+
+| Option | Where | What it does | How to turn it on |
+|---|---|---|---|
+| Learner Lambda limits | `bedrock-labs.yaml`, `LimitLabFunctions` (on by default) | When a learner creates or changes a `bedrock-demo-*` function, a guard Lambda puts memory (512 MB), timeout (30 s), ephemeral storage (512 MB) and reserved concurrency (2) back inside the limits within seconds. IAM cannot enforce these. If the account cannot spare reserved concurrency, that one cap is skipped and logged; memory and timeout still apply. | Deploy the stack. Change the limits with `LabFunctionMaxMemoryMb`, `LabFunctionMaxTimeoutSec`, `LabFunctionMaxConcurrency`. Off: `LimitLabFunctions=false`. |
+| Bare-domain redirect | `site.yaml`, `ApexDomainName` | Adds the bare domain (for example `fdeinaws.com`) as a second alias and redirects it to `DomainName` over https with a 301, so a visitor never makes a plain-http request. | 1. Move the domain's DNS to Route 53 (hosted zone, about $0.50 a month) and point the registrar's nameservers at it. 2. Request one ACM certificate in us-east-1 covering both names. 3. Create alias A and AAAA records for both names that point at the distribution. 4. Update `site.yaml` with `CertificateArn` and `ApexDomainName`. |
+| Firewall | `site-waf.yaml`, then `site.yaml` `WebAclArn` | A per-IP rate limit in front of the site (5000 requests per 5 minutes) and the video pass API (100 per 5 minutes), answering 429. About $7 a month. It does **not** cover the lab API, which is not behind CloudFront. | Deploy `site-waf.yaml` in **us-east-1**, then pass its `WebAclArn` output to `site.yaml`. The Organization policy in this account has denied CloudFormation in us-east-1 before; if it still does, create the web ACL from the console or CLI with the same two rules. |
+| Cognito email through SES | `cognito.yaml`, `SesSourceArn` and `SesFromAddress` | Cognito's built-in sender allows only a few dozen emails a day, which open sign-up can use up. SES removes that limit (about $0.10 per 1,000 emails). | Verify a sender in SES and move the account out of the SES sandbox, then pass the identity ARN and a From address. |
+

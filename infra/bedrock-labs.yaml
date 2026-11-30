@@ -137,6 +137,29 @@ Parameters:
     Default: 'true'
     AllowedValues: ['true', 'false']
     Description: Create the monthly budget. Switch off if the Organization blocks Budgets.
+  LimitLabFunctions:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Reset the memory, timeout and concurrency of a learner Lambda (bedrock-demo-*) that goes over the limits below, within seconds of it being created or changed. IAM cannot enforce these limits, so this runs after the fact.
+  LabFunctionMaxMemoryMb:
+    Type: Number
+    Default: 512
+    MinValue: 128
+    MaxValue: 3008
+    Description: Most memory (MB) a learner Lambda may have. Used when LimitLabFunctions is true.
+  LabFunctionMaxTimeoutSec:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    MaxValue: 900
+    Description: Longest timeout (seconds) a learner Lambda may have. Used when LimitLabFunctions is true.
+  LabFunctionMaxConcurrency:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 50
+    Description: Most executions a learner Lambda may run at once (set as its reserved concurrency). Used when LimitLabFunctions is true. If the account cannot spare reserved concurrency the cap is skipped and logged.
   StopLabsAtBudget:
     Type: String
     Default: 'true'
@@ -160,6 +183,7 @@ Conditions:
   HasReservedConcurrency: !Not [!Equals [!Ref LambdaReservedConcurrency, '-1']]
   HasBudget: !Equals [!Ref CreateBudget, 'true']
   StopAtBudget: !And [!Equals [!Ref CreateBudget, 'true'], !Equals [!Ref StopLabsAtBudget, 'true']]
+  LimitFunctions: !Equals [!Ref LimitLabFunctions, 'true']
   HasTrail: !Equals [!Ref CreateTrail, 'true']
 
 Resources:
@@ -1055,6 +1079,150 @@ Resources:
       Targets:
         - Id: AuditLogGroup
           Arn: !GetAtt AuditLogGroup.Arn
+
+  # ---------------------------------------------------------------- learner Lambda limits
+  # IAM has no condition for a function's memory, timeout or concurrency, so a learner could create a large, slow,
+  # unlimited function. This watches for a learner function being created or changed and puts it back inside the
+  # limits within seconds. It never touches a function that is not named bedrock-demo-* and tagged lab=bedrock-lab,
+  # and a learner cannot undo the concurrency cap (the learner role has no PutFunctionConcurrency).
+  LabGuardLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: LimitFunctions
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-lab-function-guard'
+      RetentionInDays: !Ref LogRetentionDays
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  LabGuardRole:
+    Type: AWS::IAM::Role
+    Condition: LimitFunctions
+    Properties:
+      RoleName: ai-workboard-lab-function-guard
+      Description: Lets the guard read and limit learner Lambdas (bedrock-demo-*, tagged lab=bedrock-lab), and write its own log.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: limit-learner-functions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: LimitTaggedLearnerFunctions
+                Effect: Allow
+                Action:
+                  - lambda:GetFunctionConfiguration
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:GetFunctionConcurrency
+                  - lambda:PutFunctionConcurrency
+                Resource: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:bedrock-demo-*'
+                Condition:
+                  StringEquals: { 'aws:ResourceTag/lab': bedrock-lab }
+              - Sid: WriteOwnLog
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${LabGuardLogGroup.Arn}:*'
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  LabGuardFunction:
+    Type: AWS::Lambda::Function
+    Condition: LimitFunctions
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-lab-function-guard'
+      Description: Puts a learner Lambda back inside the memory, timeout and concurrency limits.
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt LabGuardRole.Arn
+      Timeout: 30
+      MemorySize: 128
+      LoggingConfig: { LogFormat: JSON, LogGroup: !Ref LabGuardLogGroup }
+      Environment:
+        Variables:
+          MAX_MEMORY_MB: !Ref LabFunctionMaxMemoryMb
+          MAX_TIMEOUT_SEC: !Ref LabFunctionMaxTimeoutSec
+          MAX_CONCURRENCY: !Ref LabFunctionMaxConcurrency
+      Code:
+        ZipFile: |
+          const {
+            LambdaClient,
+            GetFunctionConfigurationCommand,
+            UpdateFunctionConfigurationCommand,
+            GetFunctionConcurrencyCommand,
+            PutFunctionConcurrencyCommand,
+          } = require('@aws-sdk/client-lambda')
+
+          const client = new LambdaClient({})
+          const PREFIX = 'bedrock-demo-'
+          const MAX_MEMORY_MB = Number(process.env.MAX_MEMORY_MB)
+          const MAX_TIMEOUT_SEC = Number(process.env.MAX_TIMEOUT_SEC)
+          const MAX_CONCURRENCY = Number(process.env.MAX_CONCURRENCY)
+          const MAX_STORAGE_MB = 512
+
+          exports.handler = async (event) => {
+            const name = event?.detail?.responseElements?.functionName
+            if (typeof name !== 'string' || !name.startsWith(PREFIX)) return { skipped: true }
+            const changes = []
+
+            const config = await client.send(new GetFunctionConfigurationCommand({ FunctionName: name }))
+            const patch = {}
+            if (config.MemorySize > MAX_MEMORY_MB) patch.MemorySize = MAX_MEMORY_MB
+            if (config.Timeout > MAX_TIMEOUT_SEC) patch.Timeout = MAX_TIMEOUT_SEC
+            if ((config.EphemeralStorage?.Size ?? 512) > MAX_STORAGE_MB) patch.EphemeralStorage = { Size: MAX_STORAGE_MB }
+            if (Object.keys(patch).length > 0) {
+              // This update is an event of its own; the guard sees it again, finds nothing to change and stops.
+              await client.send(new UpdateFunctionConfigurationCommand({ FunctionName: name, ...patch }))
+              changes.push(patch)
+            }
+
+            const current = await client.send(new GetFunctionConcurrencyCommand({ FunctionName: name }))
+            const reserved = current.ReservedConcurrentExecutions
+            if (reserved === undefined || reserved > MAX_CONCURRENCY) {
+              try {
+                await client.send(
+                  new PutFunctionConcurrencyCommand({ FunctionName: name, ReservedConcurrentExecutions: MAX_CONCURRENCY }),
+                )
+                changes.push({ ReservedConcurrentExecutions: MAX_CONCURRENCY })
+              } catch (error) {
+                // A small account may not be able to spare reserved concurrency. Memory and timeout are already limited.
+                console.warn(JSON.stringify({ message: 'concurrency cap skipped', name, error: String(error?.name ?? error) }))
+              }
+            }
+            console.log(JSON.stringify({ message: 'checked learner function', name, changes }))
+            return { name, changes }
+          }
+      Tags: [{Key: Project, Value: ai-workboard}, {Key: Component, Value: bedrock-labs}, {Key: ManagedBy, Value: cloudformation}]
+
+  LabGuardRule:
+    Type: AWS::Events::Rule
+    Condition: LimitFunctions
+    Properties:
+      Name: !Sub '${AWS::StackName}-lab-function-guard'
+      Description: When a learner Lambda is created or its configuration changes, put it back inside the limits.
+      State: ENABLED
+      EventPattern:
+        source: [aws.lambda]
+        detail-type: [AWS API Call via CloudTrail]
+        detail:
+          eventSource: [lambda.amazonaws.com]
+          eventName: [CreateFunction20150331, UpdateFunctionConfiguration20150331v2]
+          errorCode: [{ exists: false }]
+          responseElements:
+            functionName: [{ prefix: bedrock-demo- }]
+      Targets:
+        - Id: LabGuard
+          Arn: !GetAtt LabGuardFunction.Arn
+
+  LabGuardPermission:
+    Type: AWS::Lambda::Permission
+    Condition: LimitFunctions
+    Properties:
+      FunctionName: !Ref LabGuardFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt LabGuardRule.Arn
 
   # ---------------------------------------------------------------- alarms and metric filters
   LambdaErrorsAlarm:
