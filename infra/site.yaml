@@ -10,6 +10,12 @@ Parameters:
     Type: String
     Default: ''
     Description: ACM certificate ARN in us-east-1 that covers DomainName (and ApexDomainName when that is set). Required when DomainName is set.
+  LabApiDomain:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([a-z0-9-]+\.)+[a-z]{2,}$|^$'
+    ConstraintDescription: A host name such as lab-api.fdeinaws.com, or empty.
+    Description: Optional own host name of the lab API (ApiDomainName of ai-workboard-labs). When set, /lab/* is forwarded to it through this distribution, so the firewall and the same address cover the lab API. The DNS name must already point at the API (ApiDomainTarget output). Build the site with VITE_LAB_API_URL set to this site's own address.
   WebAclArn:
     Type: String
     Default: ''
@@ -76,6 +82,7 @@ Rules:
 Conditions:
   HasAlias: !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
   HasWebAcl: !Not [!Equals [!Ref WebAclArn, '']]
+  HasLabApi: !Not [!Equals [!Ref LabApiDomain, '']]
   HasApex: !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']], !Not [!Equals [!Ref ApexDomainName, '']]]
   # Lock /videos/* behind a signed cookie and route /video-access* to the pass API.
   HasVideoGate: !Equals [!Ref VideoLock, enabled]
@@ -256,6 +263,17 @@ Resources:
                 OriginProtocolPolicy: https-only
                 OriginSSLProtocols: [TLSv1.2]
             - !Ref 'AWS::NoValue'
+          - !If
+            - HasLabApi
+            - Id: lab-api
+              DomainName: !Ref LabApiDomain
+              CustomOriginConfig:
+                HTTPSPort: 443
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+                # The lab call can take several seconds while the temporary access is made.
+                OriginReadTimeout: 30
+            - !Ref 'AWS::NoValue'
         # Videos, captions and posters are only served to a browser that holds a signed pass. The pass comes from
         # POST /video-access (a small API that checks the Cognito sign-in and the learner group), and it is sent
         # as three cookies the Lambda sets for the path /videos, so the same-origin video URLs need no change.
@@ -281,7 +299,29 @@ Resources:
               CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
               OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
               ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
-          - !Ref 'AWS::NoValue'
+            # The lab session API (POST, GET and DELETE /lab/session) when it is reached through this site.
+            - !If
+              - HasLabApi
+              - PathPattern: /lab/*
+                TargetOriginId: lab-api
+                ViewerProtocolPolicy: https-only
+                AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+                CachedMethods: [GET, HEAD]
+                CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+                OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+                ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+              - !Ref 'AWS::NoValue'
+          - - !If
+              - HasLabApi
+              - PathPattern: /lab/*
+                TargetOriginId: lab-api
+                ViewerProtocolPolicy: https-only
+                AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+                CachedMethods: [GET, HEAD]
+                CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+                OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+                ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+              - !Ref 'AWS::NoValue'
         DefaultCacheBehavior:
           TargetOriginId: s3-ai-workboard
           ViewerProtocolPolicy: redirect-to-https

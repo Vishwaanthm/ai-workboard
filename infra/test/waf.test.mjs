@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Offline checks of the firewall template (infra/site-waf.yaml) and how infra/site.yaml uses it. Nothing here calls AWS.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { loadTemplate } from './cfn-schema.mjs'
 
@@ -17,8 +18,14 @@ describe('site-waf.yaml', () => {
   })
 
   it('rate-limits the video pass path harder than the site, each per IP over five minutes, answering 429', () => {
-    const [pass, everything] = acl.Rules
-    expect(acl.Rules.map((r) => r.Priority)).toEqual([0, 1])
+    const [pass, lab, everything] = acl.Rules
+    expect(acl.Rules.map((r) => r.Priority)).toEqual([0, 1, 2])
+    expect(lab.Statement.RateBasedStatement.Limit).toEqual({ Ref: 'LabApiRateLimit' })
+    expect(lab.Statement.RateBasedStatement.ScopeDownStatement.ByteMatchStatement).toMatchObject({
+      SearchString: '/lab/',
+      PositionalConstraint: 'STARTS_WITH',
+      FieldToMatch: { UriPath: {} },
+    })
     for (const rule of acl.Rules) {
       expect(rule.Action).toEqual({ Block: { CustomResponse: { ResponseCode: 429 } } })
       expect(rule.Statement.RateBasedStatement).toMatchObject({ AggregateKeyType: 'IP', EvaluationWindowSec: 300 })
@@ -41,6 +48,29 @@ describe('site-waf.yaml', () => {
     // A page load is about 40 requests: a classroom of 30 loading at once still fits.
     expect(waf.Parameters.SiteRateLimit.Default).toBeGreaterThanOrEqual(30 * 40)
     for (const name of ['VideoAccessRateLimit', 'SiteRateLimit']) expect(waf.Parameters[name].MinValue).toBeGreaterThanOrEqual(10)
+  })
+
+  it('has a command-line way to create the same ACL, with rules identical to the template at its defaults', () => {
+    const defaults = Object.fromEntries(Object.entries(waf.Parameters).map(([k, v]) => [k, v.Default]))
+    const resolve = (n) =>
+      Array.isArray(n)
+        ? n.map(resolve)
+        : n && typeof n === 'object'
+          ? 'Ref' in n
+            ? defaults[n.Ref]
+            : Object.fromEntries(Object.entries(n).map(([k, v]) => [k, resolve(v)]))
+          : n
+    const rules = JSON.parse(readFileSync(new URL('../site-waf-rules.json', import.meta.url), 'utf8'))
+    expect(rules).toEqual(resolve(acl.Rules))
+    const script = readFileSync(new URL('../../scripts/release/create_site_waf.sh', import.meta.url), 'utf8')
+    expect(script).toContain('--scope CLOUDFRONT')
+    expect(script).toContain('REGION=us-east-1')
+    expect(script).toContain('site-waf-rules.json')
+    expect(script).toContain('--dry-run')
+    // It never creates a second ACL with the same name, and the name matches the template's.
+    expect(script).toContain('already exists')
+    expect(script).toContain('NAME="ai-workboard-${ACCOUNT}-site"')
+    expect(JSON.stringify(acl.Name)).toContain('ai-workboard-')
   })
 
   it('hands the ARN to the site template, which attaches it only when one is given', () => {

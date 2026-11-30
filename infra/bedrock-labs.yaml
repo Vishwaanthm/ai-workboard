@@ -160,6 +160,23 @@ Parameters:
     MinValue: 1
     MaxValue: 50
     Description: Most executions a learner Lambda may run at once (set as its reserved concurrency). Used when LimitLabFunctions is true. If the account cannot spare reserved concurrency the cap is skipped and logged.
+  ApiDomainName:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([a-z0-9-]+\.)+[a-z]{2,}$|^$'
+    ConstraintDescription: A host name such as lab-api.fdeinaws.com, or empty.
+    Description: Optional own host name for the lab API (for example lab-api.fdeinaws.com). CloudFront on the site then forwards /lab/* to it, so the firewall covers the lab API. Needs ApiCertificateArn and a DNS record (see ApiDomainTarget in the outputs).
+  ApiCertificateArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^(arn:aws:acm:ap-southeast-2:[0-9]{12}:certificate/[a-f0-9-]+)?$'
+    ConstraintDescription: Empty, or an ACM certificate ARN in ap-southeast-2 (the API's own region, not us-east-1).
+    Description: ACM certificate in ap-southeast-2 that covers ApiDomainName. Required with ApiDomainName.
+  DisableDefaultApiEndpoint:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Turn the public https://<id>.execute-api address off, so the API can only be reached through ApiDomainName (and so through CloudFront and its firewall). Switch it to true LAST, after the site is built against the new address; until then learners on the old build would lose labs. Needs ApiDomainName.
   StopLabsAtBudget:
     Type: String
     Default: 'true'
@@ -184,6 +201,11 @@ Conditions:
   HasBudget: !Equals [!Ref CreateBudget, 'true']
   StopAtBudget: !And [!Equals [!Ref CreateBudget, 'true'], !Equals [!Ref StopLabsAtBudget, 'true']]
   LimitFunctions: !Equals [!Ref LimitLabFunctions, 'true']
+  UseApiDomain: !And [!Not [!Equals [!Ref ApiDomainName, '']], !Not [!Equals [!Ref ApiCertificateArn, '']]]
+  TurnOffDefaultEndpoint: !And
+    - !Not [!Equals [!Ref ApiDomainName, '']]
+    - !Not [!Equals [!Ref ApiCertificateArn, '']]
+    - !Equals [!Ref DisableDefaultApiEndpoint, 'true']
   HasTrail: !Equals [!Ref CreateTrail, 'true']
 
 Resources:
@@ -820,6 +842,8 @@ Resources:
       Name: !Sub '${AWS::StackName}-lab-api'
       Description: Bedrock lab session API.
       ProtocolType: HTTP
+      # Only once the custom domain, CloudFront and the site build are in place (see DisableDefaultApiEndpoint).
+      DisableExecuteApiEndpoint: !If [TurnOffDefaultEndpoint, true, !Ref 'AWS::NoValue']
       # Origins only (scheme and host, no path, no wildcard). The browser sends no cookies.
       CorsConfiguration:
         AllowOrigins:
@@ -894,6 +918,30 @@ Resources:
       Target: !Sub 'integrations/${Integration}'
 
   # Throttling is per route. Access logs have no Authorization header and no body.
+  # Own host name for the API, so the site's CloudFront can forward /lab/* to it (and its firewall applies).
+  ApiCustomDomain:
+    Type: AWS::ApiGatewayV2::DomainName
+    Condition: UseApiDomain
+    Properties:
+      DomainName: !Ref ApiDomainName
+      DomainNameConfigurations:
+        - CertificateArn: !Ref ApiCertificateArn
+          EndpointType: REGIONAL
+          SecurityPolicy: TLS_1_2
+      Tags:
+        Project: ai-workboard
+        Component: bedrock-labs
+        ManagedBy: cloudformation
+
+  ApiMapping:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Condition: UseApiDomain
+    DependsOn: Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      DomainName: !Ref ApiCustomDomain
+      Stage: '$default'
+
   Stage:
     Type: AWS::ApiGatewayV2::Stage
     DependsOn: [Route, EndRoute, StatusRoute]
@@ -1629,8 +1677,12 @@ Resources:
 
 Outputs:
   ApiUrl:
-    Description: Value for the VITE_LAB_API_URL build setting. No trailing slash. Not a secret.
+    Description: Value for the VITE_LAB_API_URL build setting. No trailing slash. Not a secret. When the lab API is reached through the site's CloudFront (ApiDomainName set), build with the site's own address instead (for example https://www.fdeinaws.com).
     Value: !GetAtt HttpApi.ApiEndpoint
+  ApiDomainTarget:
+    Condition: UseApiDomain
+    Description: Point the DNS name ApiDomainName here (a CNAME or an alias record). The site's CloudFront reaches the API through ApiDomainName.
+    Value: !GetAtt ApiCustomDomain.RegionalDomainName
   LearnerLabRoleArn:
     Description: The role learners work as in the AWS Console. Use "Revoke sessions" on it as the emergency stop.
     Value: !GetAtt LearnerLabRole.Arn

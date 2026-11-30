@@ -3,9 +3,10 @@ Description: AI Workboard site firewall - an AWS WAF web ACL for the CloudFront 
 
 # Why: the video pass API (POST /video-access) and the site are reached through CloudFront, and without a firewall one
 # address could send junk at the pass API until real learners are throttled. A web ACL counts requests per IP over five
-# minutes and blocks the ones over the limit with a 429. Cost: about $5 a month for the ACL, $1 for each of the two
-# rules and $0.60 per million requests checked (roughly $7 a month at this traffic). The lab API is NOT behind
-# CloudFront, so this does not protect it (see infra/README.md).
+# minutes and blocks the ones over the limit with a 429. Cost: about $5 a month for the ACL, $1 for each of the three
+# rules and $0.60 per million requests checked (roughly $8 a month at this traffic). The /lab/* rule only sees traffic
+# once the lab API is reached through this site's CloudFront (LabApiDomain in infra/site.yaml); a call straight to the
+# API's own address skips the firewall, which is why DisableDefaultApiEndpoint exists in infra/bedrock-labs.yaml.
 
 Parameters:
   VideoAccessRateLimit:
@@ -14,6 +15,12 @@ Parameters:
     MinValue: 10
     MaxValue: 20000
     Description: Most POST /video-access* requests one IP address may send in five minutes. A learner needs one pass about every 36 minutes, so the default is generous.
+  LabApiRateLimit:
+    Type: Number
+    Default: 100
+    MinValue: 10
+    MaxValue: 20000
+    Description: Most /lab/* requests (start, status, end) one IP address may send in five minutes. Only applies once the lab API is reached through the site's CloudFront (LabApiDomain in infra/site.yaml). A learner makes a handful of these calls per lab.
   SiteRateLimit:
     Type: Number
     Default: 5000
@@ -59,8 +66,32 @@ Resources:
             SampledRequestsEnabled: true
             CloudWatchMetricsEnabled: true
             MetricName: ai-workboard-video-access-per-ip
-        - Name: site-per-ip
+        - Name: lab-api-per-ip
           Priority: 1
+          Action:
+            Block:
+              CustomResponse:
+                ResponseCode: 429
+          Statement:
+            RateBasedStatement:
+              Limit: !Ref LabApiRateLimit
+              AggregateKeyType: IP
+              EvaluationWindowSec: 300
+              ScopeDownStatement:
+                ByteMatchStatement:
+                  SearchString: /lab/
+                  FieldToMatch:
+                    UriPath: {}
+                  PositionalConstraint: STARTS_WITH
+                  TextTransformations:
+                    - Priority: 0
+                      Type: NONE
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: ai-workboard-lab-api-per-ip
+        - Name: site-per-ip
+          Priority: 2
           Action:
             Block:
               CustomResponse:

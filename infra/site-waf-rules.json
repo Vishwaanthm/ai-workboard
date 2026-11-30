@@ -1,0 +1,101 @@
+[
+  {
+    "Name": "video-access-per-ip",
+    "Priority": 0,
+    "Action": {
+      "Block": {
+        "CustomResponse": {
+          "ResponseCode": 429
+        }
+      }
+    },
+    "Statement": {
+      "RateBasedStatement": {
+        "Limit": 100,
+        "AggregateKeyType": "IP",
+        "EvaluationWindowSec": 300,
+        "ScopeDownStatement": {
+          "ByteMatchStatement": {
+            "SearchString": "/video-access",
+            "FieldToMatch": {
+              "UriPath": {}
+            },
+            "PositionalConstraint": "STARTS_WITH",
+            "TextTransformations": [
+              {
+                "Priority": 0,
+                "Type": "NONE"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ai-workboard-video-access-per-ip"
+    }
+  },
+  {
+    "Name": "lab-api-per-ip",
+    "Priority": 1,
+    "Action": {
+      "Block": {
+        "CustomResponse": {
+          "ResponseCode": 429
+        }
+      }
+    },
+    "Statement": {
+      "RateBasedStatement": {
+        "Limit": 100,
+        "AggregateKeyType": "IP",
+        "EvaluationWindowSec": 300,
+        "ScopeDownStatement": {
+          "ByteMatchStatement": {
+            "SearchString": "/lab/",
+            "FieldToMatch": {
+              "UriPath": {}
+            },
+            "PositionalConstraint": "STARTS_WITH",
+            "TextTransformations": [
+              {
+                "Priority": 0,
+                "Type": "NONE"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ai-workboard-lab-api-per-ip"
+    }
+  },
+  {
+    "Name": "site-per-ip",
+    "Priority": 2,
+    "Action": {
+      "Block": {
+        "CustomResponse": {
+          "ResponseCode": 429
+        }
+      }
+    },
+    "Statement": {
+      "RateBasedStatement": {
+        "Limit": 5000,
+        "AggregateKeyType": "IP",
+        "EvaluationWindowSec": 300
+      }
+    },
+    "VisibilityConfig": {
+      "SampledRequestsEnabled": true,
+      "CloudWatchMetricsEnabled": true,
+      "MetricName": "ai-workboard-site-per-ip"
+    }
+  }
+]

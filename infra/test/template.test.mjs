@@ -64,6 +64,7 @@ describe('template basics', () => {
       [
         'AlertTopicArn',
         'ApiUrl',
+        'ApiDomainTarget',
         'AuditorRoleArn',
         'LabLambdaExecRoleArn',
         'LearnerLabRoleArn',
@@ -158,6 +159,9 @@ describe('parameters', () => {
         'CreateBudget',
         'StopLabsAtBudget',
         'LimitLabFunctions',
+        'ApiDomainName',
+        'ApiCertificateArn',
+        'DisableDefaultApiEndpoint',
         'LabFunctionMaxMemoryMb',
         'LabFunctionMaxTimeoutSec',
         'LabFunctionMaxConcurrency',
