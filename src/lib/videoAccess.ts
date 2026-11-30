@@ -5,7 +5,7 @@
  * sent only as the Authorization header of this one call.
  */
 import { asset } from '@/lib/asset'
-import { readIdToken } from '@/lib/labToken'
+import { clearIdToken, readIdToken } from '@/lib/labToken'
 
 /** 'checking' while the request runs; 'sign-in' when the sign-in has expired; 'not-enrolled' when the account has no access. */
 export type VideoAccess = 'checking' | 'ready' | 'not-enrolled' | 'sign-in' | 'error'
@@ -21,11 +21,24 @@ export interface VideoPass {
   expiresInSec: number
 }
 
-export async function requestVideoAccess(fetchFn: typeof fetch = fetch, nowMs: number = Date.now()): Promise<VideoPass> {
+/**
+ * `signedInEmail` is the learner the site shows as signed in. The tab's token must belong to that learner: a token
+ * left in session storage by someone else (a restored tab, another account signed in meanwhile) is dropped and the
+ * learner is asked to sign in again, so a pass is never issued on another learner's enrolment.
+ */
+export async function requestVideoAccess(
+  fetchFn: typeof fetch = fetch,
+  nowMs: number = Date.now(),
+  signedInEmail?: string | null,
+): Promise<VideoPass> {
   const answer = (state: VideoAccess, expiresInSec = 0): VideoPass => ({ state, expiresInSec })
   if (!videoGateOn()) return answer('ready')
   const saved = readIdToken(nowMs)
   if (!saved) return answer('sign-in')
+  if (signedInEmail !== undefined && saved.email !== (signedInEmail ?? '').trim().toLowerCase()) {
+    clearIdToken()
+    return answer('sign-in')
+  }
   try {
     const res = await fetchFn(asset('/video-access') ?? '/video-access', {
       method: 'POST',

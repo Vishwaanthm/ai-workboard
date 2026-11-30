@@ -27,6 +27,8 @@ export default function CertificatePage() {
   const attempted = useRef(false)
 
   useEffect(() => {
+    // Not eligible (for example after Reset progress): the next time they are, issuing is tried afresh.
+    if (!eligible) attempted.current = false
     if (eligible && !certificate && !attempted.current) {
       attempted.current = true
       if (issueCertificate()) setJustIssued(true)

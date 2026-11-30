@@ -66,7 +66,9 @@ export const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9
 export function readLabApiUrl(): string | null {
   const env = import.meta.env as Record<string, string | undefined>
   const base = (env.VITE_LAB_API_URL ?? '').trim().replace(/\/+$/, '')
-  return /^https?:\/\/[^\s/]+/i.test(base) ? base : null
+  // The learner's ID token travels to this address, so it must be https. Plain http is allowed only for a local
+  // development API (localhost or 127.0.0.1).
+  return /^https:\/\/[^\s/]+/i.test(base) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(base) ? base : null
 }
 
 /** A fresh version 4 UUID for the Idempotency-Key header (one per click). */

@@ -60,6 +60,18 @@ describe('readLabApiUrl', () => {
     expect(readLabApiUrl()).toBe(BASE)
   })
 
+  it('refuses plain http, except for a local development API', () => {
+    // The learner's ID token is sent to this address, so it must not travel in the clear.
+    vi.stubEnv('VITE_LAB_API_URL', 'http://abc123.execute-api.ap-southeast-2.amazonaws.com')
+    expect(readLabApiUrl()).toBeNull()
+    vi.stubEnv('VITE_LAB_API_URL', 'http://localhost.evil.example')
+    expect(readLabApiUrl()).toBeNull()
+    vi.stubEnv('VITE_LAB_API_URL', 'http://localhost:8787/')
+    expect(readLabApiUrl()).toBe('http://localhost:8787')
+    vi.stubEnv('VITE_LAB_API_URL', 'http://127.0.0.1:3000')
+    expect(readLabApiUrl()).toBe('http://127.0.0.1:3000')
+  })
+
   it('refuses something that is not an address', () => {
     vi.stubEnv('VITE_LAB_API_URL', 'abc123.execute-api.example')
     expect(readLabApiUrl()).toBeNull()

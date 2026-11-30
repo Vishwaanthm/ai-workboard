@@ -3,8 +3,10 @@ import { courseData, episodeQuizzes, finalQuiz } from '@/data'
 import * as auth from '@/lib/auth'
 import { readIdToken, saveIdToken } from '@/lib/labToken'
 import { base32Of40Bits, CERTIFICATE_ID_PATTERN, certificateId } from '@/lib/hash'
+import { linkKind } from '@/components/SmartLink'
 import {
   certificateEligibility,
+  hasAnyProgress,
   isEligible,
   nextStep,
   recordQuiz,
@@ -320,6 +322,35 @@ describe('watch progress', () => {
     expect(continueWatching(p, courseData)).toBeNull()
   })
 
+  it('never lets the furthest point pass the real length of a shorter replacement video', () => {
+    let p = emptyProgress()
+    p = recordWatch(p, episode.id, { positionSec: 400, durationSec: 420, at: '2026-10-28T10:00:00.000Z' })
+    expect(p.watch['1']).toMatchObject({ maxSec: 400, durationSec: 420 })
+    // The episode file is replaced by one of 300 s and the learner plays it again from the start.
+    p = recordWatch(p, episode.id, { positionSec: 10, durationSec: 300, at: '2026-10-29T10:00:00.000Z' })
+    expect(p.watch['1']).toMatchObject({ positionSec: 10, maxSec: 300, durationSec: 300 })
+    // What was saved reads back whole: it is kept, not dropped, so "Watched" and resume do not vanish on reload.
+    const reloaded = validateProgress(JSON.parse(JSON.stringify(p)), ctx)
+    expect(reloaded?.watch['1']).toEqual(p.watch['1'])
+    expect(watchState(reloaded!, episode)).toBe('watched')
+  })
+
+  it('clamps a stale record from a longer earlier video instead of dropping it', () => {
+    const cleaned = validateProgress(
+      {
+        completedEpisodes: [],
+        watch: { '1': { positionSec: 400, maxSec: 410, durationSec: 300, updatedAt: '2026-10-28T10:00:00.000Z' } },
+      },
+      ctx,
+    )
+    expect(cleaned?.watch['1']).toEqual({
+      positionSec: 300,
+      maxSec: 300,
+      durationSec: 300,
+      updatedAt: '2026-10-28T10:00:00.000Z',
+    })
+  })
+
   it('drops invalid watch records from storage', () => {
     const cleaned = validateProgress(
       {
@@ -328,12 +359,35 @@ describe('watch progress', () => {
           '1': { positionSec: 10, maxSec: 20, durationSec: 420, updatedAt: '2026-10-28T10:00:00.000Z' },
           '2': { positionSec: -1, maxSec: 20, durationSec: 420, updatedAt: '2026-10-28T10:00:00.000Z' },
           '3': { positionSec: 999, maxSec: 999, durationSec: 420, updatedAt: '2026-10-28T10:00:00.000Z' },
+          '4': { positionSec: 5, maxSec: 5, durationSec: 420, updatedAt: 'not a date' },
           '99': { positionSec: 1, maxSec: 1, durationSec: 1, updatedAt: '2026-10-28T10:00:00.000Z' },
         },
       },
       ctx,
     )
-    expect(Object.keys(cleaned?.watch ?? {})).toEqual(['1'])
+    // '2' (negative) and '4' (bad date) are dropped, '99' is no episode; '3' is past its length, so it is clamped.
+    expect(Object.keys(cleaned?.watch ?? {})).toEqual(['1', '3'])
+    expect(cleaned?.watch['3']).toMatchObject({ positionSec: 420, maxSec: 420 })
+  })
+})
+
+describe('has the learner started', () => {
+  it('counts a lesson that was only partly watched', () => {
+    expect(hasAnyProgress(emptyProgress())).toBe(false)
+    const watched = recordWatch(emptyProgress(), 1, { positionSec: 180, durationSec: 900, at: '2026-10-28T10:00:00.000Z' })
+    expect(hasAnyProgress(watched)).toBe(true)
+    expect(hasAnyProgress(setEpisodeComplete(emptyProgress(), 1, true))).toBe(true)
+  })
+})
+
+describe('site links', () => {
+  it('treats only a real site path as in-app (a slash then a backslash is "//host" to a browser)', () => {
+    expect(linkKind('/course')).toBe('in-app')
+    expect(linkKind('/learn/2?t=5')).toBe('in-app')
+    expect(linkKind('//evil.example')).toBeNull()
+    expect(linkKind('/\\evil.example')).toBeNull()
+    expect(linkKind('https://example.com/x')).toBe('external')
+    expect(linkKind('javascript:alert(1)')).toBeNull()
   })
 })
 

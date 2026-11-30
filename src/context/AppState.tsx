@@ -4,6 +4,7 @@ import { courseData } from '@/data'
 import type { CourseData, Quiz } from '@/data/types'
 import * as auth from '@/lib/auth'
 import { certificateId } from '@/lib/hash'
+import { clearIdToken, readIdToken } from '@/lib/labToken'
 import { signOutUrl } from '@/lib/oauthConfig'
 import { clearVideoPass } from '@/lib/videoAccess'
 import * as rules from '@/lib/progress'
@@ -54,7 +55,10 @@ export function loadProgress(email: string, data: CourseData): Progress {
   return readJSON(storageKeys.progress(email), emptyProgress(), (v) => validateProgress(v, { email, data }))
 }
 
-const SAVE_FAILED = 'Progress could not be saved in this browser. It will be lost when you close the tab.'
+/** setTimeout cannot wait longer than this (about 24.8 days); a longer wait fires early and simply re-arms. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+const SAVE_FAILED ='Progress could not be saved in this browser. It will be lost when you close the tab.'
 
 export function AppStateProvider({ children, data = courseData }: { children: ReactNode; data?: CourseData }) {
   const [storageAvailable] = useState(isStorageAvailable)
@@ -73,6 +77,10 @@ export function AppStateProvider({ children, data = courseData }: { children: Re
 
   const reload = useCallback(() => {
     const account = auth.readSessionAccount()
+    // The lab ID token is a bearer credential for one learner in this tab. When that learner is gone (logged out in
+    // another tab, or the sign-in ran out) or someone else is signed in now, forget it instead of leaving it behind.
+    const saved = readIdToken()
+    if (saved && saved.email !== account?.email) clearIdToken()
     setUser(account)
     setProgress(account ? loadProgress(account.email, data) : emptyProgress())
   }, [data])
@@ -85,6 +93,17 @@ export function AppStateProvider({ children, data = courseData }: { children: Re
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
   }, [reload])
+
+  // A Cognito sign-in ends when its ID token expires. Nothing else re-checks the clock while the app stays open, so
+  // wake up at that moment and re-read the session: the learner is then signed out (and sent to log in) at once.
+  useEffect(() => {
+    if (!user) return
+    const exp = auth.readSessionExpiry()
+    if (exp === null) return
+    const wait = Math.min(Math.max(exp * 1000 - Date.now(), 0) + 250, MAX_TIMER_MS)
+    const id = window.setTimeout(reload, wait)
+    return () => window.clearTimeout(id)
+  }, [user, reload])
 
   /**
    * Applies a rule to the latest stored progress, so changes another tab saved earlier are kept. The
@@ -164,10 +183,8 @@ export function AppStateProvider({ children, data = courseData }: { children: Re
   const completeOAuthSignIn = useCallback(
     (profile: auth.OAuthProfile) => {
       const result = auth.signInWithProfile(profile)
-      if (result.ok) {
-        setAuthInProgress(true)
-        reload()
-      }
+      // No authInProgress here: the callback route is not behind GuestOnly, so nothing redirects while it navigates on.
+      if (result.ok) reload()
       return result
     },
     [reload],

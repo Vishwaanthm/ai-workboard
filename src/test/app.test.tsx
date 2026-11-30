@@ -326,6 +326,21 @@ describe('quizzes', () => {
     expect(readProgress().quizzes['episode-1']).toMatchObject({ best: 5, attempts: 2, passed: true })
   })
 
+  it('says an earlier pass still counts when a later try scores lower', async () => {
+    const user = userEvent.setup()
+    seedLearner({ quizzes: { 'episode-1': { best: 5, last: 5, attempts: 1, passed: true } } })
+    renderApp('/quiz/episode-1')
+    await heading('E01 quiz')
+    const questions = courseData.quizzes.find((q) => q.id === 'episode-1')!.questions
+    const wrong = (i: number) => questions[i]!.options[(questions[i]!.answerIndex + 1) % questions[i]!.options.length]!
+    const groups = screen.getAllByRole('group')
+    for (let i = 0; i < 5; i++) await user.click(within(groups[i]!).getByLabelText(wrong(i)))
+    await user.click(screen.getByRole('button', { name: 'Submit answers' }))
+    await screen.findByRole('heading', { name: 'Not passed yet' })
+    expect(screen.getByText(/Your earlier pass still counts\./)).toBeInTheDocument()
+    expect(readProgress().quizzes['episode-1']).toMatchObject({ best: 5, passed: true })
+  })
+
   it('locks the final until every episode quiz is passed', async () => {
     seedLearner({ quizzes: { 'episode-1': { best: 5, last: 5, attempts: 1, passed: true } } })
     renderApp('/quiz/final')

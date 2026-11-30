@@ -56,7 +56,8 @@ export default function LessonPage() {
   const done = isEpisodeComplete(progress, episode.id)
   const state = watchState(progress, episode)
   const ratio = watchRatio(progress, episode)
-  const resources = episode.resources ?? []
+  // Only http(s) links and the site's own paths become links: a javascript: or data: address in the course data is dropped.
+  const resources = (episode.resources ?? []).filter((r) => /^(https?:\/\/|\/(?!\/))/i.test(r.href.trim()))
   const notes = episode.notes ?? []
 
   const toggleComplete = () => {

@@ -46,11 +46,12 @@ export function VideoPlayer({ episode, next }: { episode: Episode; next?: Episod
   const reduced = usePrefersReducedMotion()
   const videoRef = useRef<HTMLVideoElement>(null)
   const langs = availableLangs(episode)
-  const prefs = useRef(readPrefs())
+  // Read once: a plain useRef(readPrefs()) would read local storage again on every render (the player renders often).
+  const [prefs] = useState(readPrefs)
   const [lang, setLang] = useState<Lang>(() =>
-    prefs.current.lang && langs.includes(prefs.current.lang) ? prefs.current.lang : (langs[0] ?? 'en'),
+    prefs.lang && langs.includes(prefs.lang) ? prefs.lang : (langs[0] ?? 'en'),
   )
-  const [rate, setRate] = useState<number>(prefs.current.rate ?? 1)
+  const [rate, setRate] = useState<number>(prefs.rate ?? 1)
   const [captionsOn, setCaptionsOn] = useState(true)
   const [duration, setDuration] = useState(episode.durationSec)
   const [chapterIndex, setChapterIndex] = useState(-1)

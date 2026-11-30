@@ -106,9 +106,12 @@ export function recordWatch(
   const previous = p.watch[key]
   const duration = sample.durationSec > 0 ? sample.durationSec : (previous?.durationSec ?? 0)
   const position = Math.max(0, duration > 0 ? Math.min(sample.positionSec, duration) : sample.positionSec)
+  // The furthest point can never pass the file's real length. A replacement video that is shorter than the one the
+  // old record was made from would otherwise keep a maxSec past its end (and the stored record would be rejected).
+  const furthest = Math.max(previous?.maxSec ?? 0, position)
   const record: WatchRecord = {
     positionSec: Math.round(position * 10) / 10,
-    maxSec: Math.round(Math.max(previous?.maxSec ?? 0, position) * 10) / 10,
+    maxSec: Math.round((duration > 0 ? Math.min(furthest, duration) : furthest) * 10) / 10,
     durationSec: Math.round(duration * 10) / 10,
     updatedAt: sample.at,
   }

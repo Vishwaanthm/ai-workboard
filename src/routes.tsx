@@ -81,7 +81,9 @@ export function buildRoutes({ scrollRestoration = true } = {}): RouteObject[] {
         { path: '/certificate', element: learner(<CertificatePage />) },
         { path: '/login', element: guest(<LoginPage />) },
         { path: '/register', element: guest(<RegisterPage />) },
-        { path: '/auth/callback', element: guest(<AuthCallbackPage />) },
+        // Not guest-only: a learner who is still signed in uses this route to sign in again (new tab, expired token).
+        // GuestOnly would send them to /dashboard before the sign-in code was exchanged.
+        { path: '/auth/callback', element: <AuthCallbackPage /> },
         { path: '/dashboard', element: learner(<DashboardPage />) },
         { path: '*', element: <NotFound /> },
       ],

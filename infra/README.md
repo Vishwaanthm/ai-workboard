@@ -143,6 +143,12 @@ paid is created per learner, and the credentials expire by themselves.
 Files: `infra/bedrock-labs.yaml` (the stack), `infra/policies/*.json` (the reviewed role, trust and session policy
 documents), `backend/lab-session/` (the Lambda), `infra/test/` (offline tests).
 
+**The `infra/policies/*.json` files are reference copies, not something to apply by hand.** They carry the account ID
+`679289940597` (the account the policies were first reviewed in), which is not the account the live site runs in. The
+tests check that the stack template produces exactly these documents once the account ID is filled in, so they stay in
+step with `infra/bedrock-labs.yaml`. The template, which uses the real `AWS::AccountId`, is what you deploy. Pasting a
+file into IAM yourself would point at the wrong account's ARNs and be refused (it fails closed).
+
 ## What the stack creates
 
 | Resource | Purpose |

@@ -82,7 +82,8 @@ describe('video access pass', () => {
   })
 
   it('uses a one hour pass when no lifetime is set', async () => {
-    const { TTL_SECONDS: _ignored, ...env } = ENV
+    const env = { ...ENV }
+    delete env.TTL_SECONDS
     const res = await run(eventWith(learner({ 'cognito:groups': ['lab-learners'] })), env)
     expect(JSON.parse(res.body).expiresIn).toBe(3600)
   })

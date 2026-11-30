@@ -21,9 +21,9 @@ Parameters:
     AllowedPattern: '^(https://.+/)?$'
   DevUrl:
     Type: String
-    Default: http://localhost:5173/
-    Description: Local development address, with a trailing slash. Allowed as a second sign-in return address.
-    AllowedPattern: '^http://localhost:[0-9]+/$'
+    Default: ''
+    Description: Optional local development address, with a trailing slash (http://localhost:5173/), allowed as a second sign-in return address. Leave empty in production so localhost is not a trusted return address.
+    AllowedPattern: '^(http://localhost:[0-9]+/)?$'
   GoogleClientId:
     Type: String
     Default: ''
@@ -50,6 +50,7 @@ Parameters:
       https://login.microsoftonline.com/<your tenant ID>/v2.0
 
 Conditions:
+  HasDevUrl: !Not [!Equals [!Ref DevUrl, '']]
   HasExtraSiteUrl: !Not [!Equals [!Ref ExtraSiteUrl, '']]
   HasGoogle: !And [!Not [!Equals [!Ref GoogleClientId, '']], !Not [!Equals [!Ref GoogleClientSecret, '']]]
   HasMicrosoft: !And [!Not [!Equals [!Ref MicrosoftClientId, '']], !Not [!Equals [!Ref MicrosoftClientSecret, '']]]
@@ -135,11 +136,11 @@ Resources:
       AllowedOAuthScopes: [openid, email, profile]
       CallbackURLs:
         - !Sub '${SiteUrl}auth/callback'
-        - !Sub '${DevUrl}auth/callback'
+        - !If [HasDevUrl, !Sub '${DevUrl}auth/callback', !Ref 'AWS::NoValue']
         - !If [HasExtraSiteUrl, !Sub '${ExtraSiteUrl}auth/callback', !Ref 'AWS::NoValue']
       LogoutURLs:
         - !Ref SiteUrl
-        - !Ref DevUrl
+        - !If [HasDevUrl, !Ref DevUrl, !Ref 'AWS::NoValue']
         - !If [HasExtraSiteUrl, !Ref ExtraSiteUrl, !Ref 'AWS::NoValue']
       # Reading each provider's name from its own resource makes the client wait for it, but only when it exists
       # (a DependsOn on a switched-off resource is rejected). Ref on a provider returns its name.
@@ -151,8 +152,11 @@ Resources:
       ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
-      # The site keeps only the ID token's identity and ends its session when that token expires.
-      IdTokenValidity: 24
+      # The site keeps only the ID token's identity and ends its session when that token expires. The lab and video
+      # services trust the group in this token until then (API Gateway does not check revocation), so a learner who is
+      # removed from the group loses access within this time. Two hours covers a lesson and a lab; Cognito's own session
+      # signs the learner straight back in.
+      IdTokenValidity: 2
       AccessTokenValidity: 1
       RefreshTokenValidity: 30
       TokenValidityUnits:

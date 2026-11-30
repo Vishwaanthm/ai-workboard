@@ -77,6 +77,8 @@ function QuizForm({ quiz }: { quiz: Quiz }) {
           <p className={cn('mt-2', passed ? 'text-foreground' : 'text-destructive-soft-foreground')}>
             You scored {result.correct} of {total} ({percent(result.correct / total)}).
             {passed ? '' : ` You need ${percent(passMark)} to pass. Review the answers below and try again.`}
+            {/* The saved record keeps the best score, so a pass from an earlier try still stands. */}
+            {!passed && record?.passed ? ' Your earlier pass still counts.' : ''}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Button variant="secondary" onClick={retake}>

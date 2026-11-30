@@ -173,8 +173,11 @@ export function validateProgress(v: unknown, ctx: ProgressContext): Progress | n
       if (!isObject(record)) continue
       const { positionSec, maxSec, durationSec, updatedAt } = record
       if (!okSec(positionSec) || !okSec(maxSec) || !okSec(durationSec) || !isIsoDate(updatedAt)) continue
-      if (durationSec > 0 && (positionSec > durationSec + 1 || maxSec > durationSec + 1)) continue
-      out.watch[String(episode.id)] = { positionSec, maxSec: Math.max(maxSec, positionSec), durationSec, updatedAt }
+      // A record from a longer earlier video (the episode file was replaced by a shorter one) is clamped to the real
+      // length, not dropped: the learner keeps their "watched" state and a resume point near the end.
+      const cap = durationSec > 0 ? durationSec : Infinity
+      const position = Math.min(positionSec, cap)
+      out.watch[String(episode.id)] = { positionSec: position, maxSec: Math.min(Math.max(maxSec, position), cap), durationSec, updatedAt }
     }
   }
   return out

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AWS_SIGN_OUT_URL, endLabSession, fetchLabStatus, readStoredSession, storeSession } from '@/lib/labSession'
@@ -213,6 +213,33 @@ describe('a lab this browser does not remember', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'End lab' }))
     expect(await screen.findByRole('heading', { name: 'Your lab has ended' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'DELETE'])
+    expect(readStoredSession(LEARNER.email)).toBeNull()
+  })
+
+  it('ignores a status reply that arrives after the learner has started and ended a lab', async () => {
+    // The panel asks the server once when it opens. If that slow answer ("a lab is live") lands after the learner
+    // has already pressed End lab, it is out of date and must not bring the countdown back.
+    let answer!: (r: ReturnType<typeof reply>) => void
+    const slowStatus = new Promise<ReturnType<typeof reply>>((resolve) => {
+      answer = resolve
+    })
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      if (init.method === 'GET') return slowStatus
+      if (init.method === 'DELETE') return reply(200, { ended: true })
+      return reply(200, startBody())
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await openSignedIn()
+    await userEvent.click(screen.getByRole('button', { name: 'Start lab' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'End lab' }))
+    expect(await screen.findByRole('heading', { name: 'Your lab has ended' })).toBeInTheDocument()
+
+    await act(async () => {
+      answer(liveStatus())
+      await slowStatus
+    })
+    expect(screen.getByRole('heading', { name: 'Your lab has ended' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'End lab' })).not.toBeInTheDocument()
     expect(readStoredSession(LEARNER.email)).toBeNull()
   })
 

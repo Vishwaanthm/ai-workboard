@@ -297,6 +297,8 @@ export default function DashboardPage() {
             onConfirm={() => {
               resetProgress()
               toast.success('Progress reset')
+              // The Reset button disappears with the progress, so focus has nowhere to return to: put it on the page.
+              window.requestAnimationFrame(() => document.getElementById('main')?.focus())
             }}
           />
         </div>

@@ -92,6 +92,9 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
   const focusResult = useRef(false)
   // Set at once on click, before React re-renders, so a fast double click cannot send two requests.
   const inFlight = useRef(false)
+  // Counts Start/End clicks. A status reply that was asked for before the latest click is out of date (for example
+  // "your lab is running" arriving after End lab finished) and must not bring the countdown back.
+  const lifecycle = useRef(0)
 
   useEffect(() => {
     mounted.current = true
@@ -132,8 +135,9 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
     const saved = readIdToken()
     if (!saved || saved.email !== email) return
     askedServer.current = true
+    const ticket = lifecycle.current
     void fetchLabStatus(saved.token, apiBase).then((result) => {
-      if (!mounted.current || !result.ok || !result.active || inFlight.current) return
+      if (!mounted.current || !result.ok || !result.active || inFlight.current || ticket !== lifecycle.current) return
       const endsAt = Date.now() + result.active.remainingSeconds * 1000
       storeSession(email, result.active, endsAt)
       setSession({ active: { sessionId: result.active.sessionId, endsAt }, expired: false })
@@ -164,6 +168,7 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
       return
     }
     inFlight.current = true
+    lifecycle.current += 1
     setPending(true)
     setError(null)
     setAnnounce('Starting your lab. This takes a few seconds.')
@@ -218,6 +223,7 @@ export default function BedrockLabLauncher({ email, onSignInAgain }: LauncherPro
       return
     }
     inFlight.current = true
+    lifecycle.current += 1
     setPending(true)
     setError(null)
     setAnnounce('Ending your lab.')

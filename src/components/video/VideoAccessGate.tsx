@@ -1,5 +1,7 @@
 import { Lock } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useAppState } from '@/context/useAppState'
 import { requestVideoAccess, videoGateOn, type VideoAccess } from '@/lib/videoAccess'
@@ -17,6 +19,16 @@ const MESSAGES: Record<Exclude<VideoAccess, 'ready'>, { title: string; text: str
   error: { title: 'The video could not be prepared', text: 'Check your connection and try again.' },
 }
 
+/**
+ * A Cognito learner is still signed in to the site when only this tab's video token is missing (a lesson opened in a
+ * new tab, or after reopening the browser: the token lives in per-tab session storage on purpose). Say that, and
+ * offer a fresh Cognito sign-in that returns to this lesson. Cognito's own session usually passes it straight through.
+ */
+const TAB_MESSAGE = {
+  title: 'Sign in again to watch',
+  text: 'This tab needs a fresh sign-in to open the video. You come straight back to this lesson, and your progress is kept.',
+}
+
 /** Ask for a fresh pass once this share of the current pass has gone, and retry a failed renewal after this long. */
 const RENEW_AT = 0.6
 const RETRY_MS = 60_000
@@ -27,7 +39,18 @@ const RETRY_MS = 60_000
  * renders the children straight away.
  */
 export function VideoAccessGate({ children }: { children: ReactNode }) {
-  const { logout } = useAppState()
+  const { logout, user } = useAppState()
+  const { pathname, search } = useLocation()
+  const cognito = user?.provider === 'cognito'
+  const email = user?.email
+  const signInAgain = () => {
+    // The router's own path (without the site's base path): the callback page hands it back to the router.
+    void import('@/lib/oauth')
+      .then(({ startSignIn }) => startSignIn('email', pathname + search))
+      .catch((error: unknown) =>
+        toast.error(error instanceof Error ? error.message : 'Sign-in could not be started. Please try again.'),
+      )
+  }
   const [state, setState] = useState<VideoAccess>(() => (videoGateOn() ? 'checking' : 'ready'))
   const [attempt, setAttempt] = useState(0)
 
@@ -37,7 +60,7 @@ export function VideoAccessGate({ children }: { children: ReactNode }) {
     let timer: number | undefined
     let passEndsAt = 0
     const ask = async () => {
-      const pass = await requestVideoAccess()
+      const pass = await requestVideoAccess(fetch, Date.now(), email ?? null)
       if (cancelled) return
       if (pass.state === 'ready') {
         setState('ready')
@@ -63,10 +86,11 @@ export function VideoAccessGate({ children }: { children: ReactNode }) {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [attempt])
+    // Asked again whenever the signed-in learner changes, so a pass never outlives the account it was issued for.
+  }, [attempt, email])
 
   if (state === 'ready') return <>{children}</>
-  const message = MESSAGES[state]
+  const message = state === 'sign-in' && cognito ? TAB_MESSAGE : MESSAGES[state]
   return (
     <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-panel border border-ink-line bg-ink p-6 text-center text-on-ink shadow-lift">
       <span className="flex size-14 items-center justify-center rounded-full border border-volt/60">
@@ -77,9 +101,15 @@ export function VideoAccessGate({ children }: { children: ReactNode }) {
       </p>
       <p className="max-w-md text-sm text-on-ink-muted">{message.text}</p>
       {state === 'sign-in' ? (
-        <Button variant="volt" onClick={logout}>
-          Log out
-        </Button>
+        cognito ? (
+          <Button variant="volt" onClick={signInAgain}>
+            Sign in again
+          </Button>
+        ) : (
+          <Button variant="volt" onClick={logout}>
+            Log out
+          </Button>
+        )
       ) : null}
       {state === 'error' ? (
         <Button

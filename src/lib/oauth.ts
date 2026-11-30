@@ -104,7 +104,19 @@ function readClaims(token: string): Record<string, unknown> | null {
   }
 }
 
-export type SignInResult = { ok: true; profile: OAuthProfile; next: string } | { ok: false; message: string }
+/**
+ * The token must come from a Cognito user pool in the same region as the sign-in domain
+ * ("<name>.auth.<region>.amazoncognito.com" gives "https://cognito-idp.<region>.amazonaws.com/<pool id>"). A custom
+ * domain does not name its region, so then any Cognito issuer is accepted, as before.
+ */
+function issuerMatches(iss: unknown, domain: string): boolean {
+  if (typeof iss !== 'string') return false
+  const region = /\.auth\.([a-z0-9-]+)\.amazoncognito\.com$/i.exec(domain)?.[1]
+  const prefix = region ? `https://cognito-idp.${region.toLowerCase()}.amazonaws.com/` : 'https://cognito-idp.'
+  return iss.startsWith(prefix) && iss.length > prefix.length
+}
+
+export type SignInResult ={ ok: true; profile: OAuthProfile; next: string } | { ok: false; message: string }
 
 const fail = (message: string): SignInResult => ({ ok: false, message })
 
@@ -143,11 +155,14 @@ async function complete(search: string): Promise<SignInResult> {
     claims.aud === cognito.clientId &&
     claims.nonce === pending.nonce &&
     claims.token_use === 'id' &&
-    typeof claims.iss === 'string' &&
-    claims.iss.startsWith('https://cognito-idp.') &&
+    issuerMatches(claims.iss, cognito.domain) &&
     typeof claims.exp === 'number' &&
     claims.exp * 1000 > Date.now() &&
-    typeof claims.email === 'string'
+    typeof claims.email === 'string' &&
+    // Cognito says false for an address nobody has confirmed. Providers that leave the claim out are not rejected here
+    // (the lab and video services make their own check).
+    claims.email_verified !== false &&
+    claims.email_verified !== 'false'
   if (!valid) return fail(TRY_AGAIN)
   saveIdToken(idToken as string, claims.exp as number, claims.email as string)
   return {
@@ -161,15 +176,14 @@ async function complete(search: string): Promise<SignInResult> {
   }
 }
 
-/** One run per callback URL, so React's double effect in development cannot use the one-time code twice. */
-const runs = new Map<string, Promise<SignInResult>>()
+/**
+ * One run per callback URL, so React's double effect in development cannot use the one-time code twice. Only the
+ * latest callback is remembered: older ones (a sign-in code is single use) would just sit in memory for the session.
+ */
+let lastRun: { search: string; result: Promise<SignInResult> } | null = null
 
 /** Completes a sign-in from the callback URL's query string (`?code=...&state=...`). */
 export function finishSignIn(search: string): Promise<SignInResult> {
-  let run = runs.get(search)
-  if (!run) {
-    run = complete(search)
-    runs.set(search, run)
-  }
-  return run
+  if (lastRun?.search !== search) lastRun = { search, result: complete(search) }
+  return lastRun.result
 }

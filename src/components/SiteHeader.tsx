@@ -42,8 +42,10 @@ export function SiteHeader() {
 
   const handleLogout = () => {
     close()
+    // Move to the home page first and commit it at once. Signing out first would render the guarded page (dashboard,
+    // lesson, lab) with nobody signed in before the move lands, and RequireAuth would send the learner to log in.
+    navigate('/', { flushSync: true })
     logout()
-    navigate('/')
   }
 
   return (

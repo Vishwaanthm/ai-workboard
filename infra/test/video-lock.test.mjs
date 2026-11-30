@@ -41,19 +41,41 @@ describe('site.yaml video lock', () => {
   it('sends framing, plugin, permission and content-security headers on every response', () => {
     const s = headers.SecurityHeadersConfig
     expect(s.FrameOptions.FrameOption).toBe('DENY')
-    expect(s.ContentSecurityPolicy.ContentSecurityPolicy).toContain("frame-ancestors 'none'")
-    expect(s.ContentSecurityPolicy.ContentSecurityPolicy).toContain("object-src 'none'")
+    expect(s.ContentSecurityPolicy.ContentSecurityPolicy['Fn::Sub']).toContain("frame-ancestors 'none'")
+    expect(s.ContentSecurityPolicy.ContentSecurityPolicy['Fn::Sub']).toContain("object-src 'none'")
     const custom = Object.fromEntries(headers.CustomHeadersConfig.Items.map((i) => [i.Header, i.Value]))
     expect(custom['Permissions-Policy']).toMatch(/camera=\(\).*microphone=\(\).*geolocation=\(\)/)
     // The full policy is enforced (not report-only) and nothing is left in the report-only header.
     expect(custom['Content-Security-Policy-Report-Only']).toBeUndefined()
-    const csp = s.ContentSecurityPolicy.ContentSecurityPolicy
+    // The policy is a Fn::Sub: the two connect hosts are parameters, so the live site can pin the exact hosts.
+    const csp = s.ContentSecurityPolicy.ContentSecurityPolicy['Fn::Sub']
     expect(csp).toContain("default-src 'self'")
-    expect(csp).toContain('https://*.auth.ap-southeast-2.amazoncognito.com')
-    expect(csp).toContain('https://*.execute-api.ap-southeast-2.amazonaws.com')
+    expect(csp).toContain('connect-src \'self\' ${CspCognitoSource} ${CspLabApiSource};')
+    // Left at their defaults they allow any such host in the region, never a host outside it.
+    expect(site.Parameters.CspCognitoSource.Default).toBe('https://*.auth.ap-southeast-2.amazoncognito.com')
+    expect(site.Parameters.CspLabApiSource.Default).toBe('https://*.execute-api.ap-southeast-2.amazonaws.com')
+    const pinned = (name, value) => new RegExp(site.Parameters[name].AllowedPattern).test(value)
+    expect(pinned('CspCognitoSource', 'https://ai-workboard-fdeinaws.auth.ap-southeast-2.amazoncognito.com')).toBe(true)
+    expect(pinned('CspCognitoSource', 'https://evil.example')).toBe(false)
+    expect(pinned('CspCognitoSource', "https://x.auth.ap-southeast-2.amazoncognito.com; script-src *")).toBe(false)
+    expect(pinned('CspLabApiSource', 'https://abc123.execute-api.ap-southeast-2.amazonaws.com')).toBe(true)
+    expect(pinned('CspLabApiSource', 'https://abc123.execute-api.us-east-1.amazonaws.com')).toBe(false)
+    expect(pinned('CspLabApiSource', "https://abc.execute-api.ap-southeast-2.amazonaws.com 'unsafe-inline'")).toBe(false)
+    expect(custom['Cross-Origin-Opener-Policy']).toBe('same-origin')
+    expect(custom['Cross-Origin-Resource-Policy']).toBe('same-site')
     expect(csp).toContain("script-src 'self';")
     expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline|script-src[^;]*\*/)
     expect(csp).toContain("frame-ancestors 'none'")
+  })
+
+  it('refuses every plain-http request to the site bucket', () => {
+    const statements = site.Resources.SiteBucketPolicy.Properties.PolicyDocument.Statement
+    const deny = statements.find((s) => s.Sid === 'DenyInsecureTransport')
+    expect(deny).toMatchObject({ Effect: 'Deny', Principal: '*', Action: 's3:*' })
+    expect(deny.Condition).toEqual({ Bool: { 'aws:SecureTransport': 'false' } })
+    expect(deny.Resource).toHaveLength(2) // the bucket and everything in it
+    // The CloudFront read is still the only allow.
+    expect(statements.filter((s) => s.Effect === 'Allow').map((s) => s.Sid)).toEqual(['AllowCloudFrontRead'])
   })
 })
 

@@ -231,12 +231,13 @@ export default function HomePage() {
                 <Reveal as="li" index={i} key={lab.id}>
                   <Link
                     to={`/labs/${lab.id}`}
-                    className="card-lift flex min-h-16 items-center justify-between gap-4 rounded-panel border border-border bg-card px-5 py-4 hover:border-foreground"
+                    className="card-lift flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-panel border border-border bg-card px-5 py-4 hover:border-foreground"
                   >
-                    <span className="flex items-center gap-3">
+                    <span className="flex min-w-0 items-center gap-3">
                       <FlaskConical aria-hidden="true" strokeWidth={1.75} className="size-5 shrink-0 text-link" />
                       <span className="font-medium">{lab.title}</span>
                     </span>
+                    {/* On a narrow phone the icons and step count drop under the title instead of pushing the page wider. */}
                     <span className="flex shrink-0 items-center gap-3">
                       <LabServiceIcons services={lab.services} size="sm" />
                       <span className="text-sm text-muted-foreground">{plural(lab.steps.length, 'step')}</span>

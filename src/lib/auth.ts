@@ -47,7 +47,14 @@ export function readSessionAccount(): Account | null {
   return session ? (accounts[session.email] ?? null) : null
 }
 
-export type AuthFailure = 'exists' | 'credentials' | 'unsupported' | 'storage'
+/** Unix seconds when the stored OAuth sign-in ends, or null for a session with no expiry (demo login) or none at all. */
+export function readSessionExpiry(): number | null {
+  const accounts = readAccounts()
+  const session = readJSON(storageKeys.session, null, (v) => validateSession(v, accounts))
+  return typeof session?.exp === 'number' ? session.exp : null
+}
+
+export type AuthFailure ='exists' | 'credentials' | 'unsupported' | 'storage'
 
 export type AuthResult =
   | { ok: true; account: Account }

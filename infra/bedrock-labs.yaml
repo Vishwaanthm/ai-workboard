@@ -31,8 +31,8 @@ Parameters:
     ConstraintDescription: Must start with https:// and end with a slash.
   DevUrl:
     Type: String
-    Default: http://localhost:5173/
-    Description: Local development address, with a trailing slash. Allowed to call the API from the browser. Leave empty in production to keep localhost out of the CORS list.
+    Default: ''
+    Description: Optional local development address, with a trailing slash (http://localhost:5173/). Allowed to call the API from the browser. Leave empty in production to keep localhost out of the CORS list.
     AllowedPattern: '^(http://localhost:[0-9]+/)?$'
     ConstraintDescription: Empty, or look like http://localhost:5173/
   ExtraSiteUrl:
@@ -77,10 +77,10 @@ Parameters:
     Description: Kill switch. false makes the API refuse every request before any AWS call.
   MaxNewSessionsPerDay:
     Type: Number
-    Default: 0
+    Default: 5
     MinValue: 0
     MaxValue: 20
-    Description: New lab sessions one learner may start per UTC day. 0 means no per-learner limit (the global limit still applies).
+    Description: New lab sessions one learner may start per UTC day. 0 means no per-learner limit (the global limit still applies), which lets one enrolled account use up the shared daily capacity, so keep a limit.
   GlobalMaxSessionsPerDay:
     Type: Number
     Default: 150

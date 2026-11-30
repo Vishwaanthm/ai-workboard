@@ -3,7 +3,8 @@ import { Link } from 'react-router'
 
 /** "in-app" for a site path, "external" for an absolute http(s) URL, null for anything else. */
 export function linkKind(href: string): 'in-app' | 'external' | null {
-  if (href.startsWith('/') && !href.startsWith('//')) return 'in-app'
+  // Browsers read "/\host" as "//host", so a backslash after the first slash is not a site path either.
+  if (href.startsWith('/') && !/^\/[\\/]/.test(href)) return 'in-app'
   try {
     const url = new URL(href)
     return url.protocol === 'https:' || url.protocol === 'http:' ? 'external' : null

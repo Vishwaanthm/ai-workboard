@@ -135,7 +135,9 @@ export function hasAnyProgress(p: Progress): boolean {
   return (
     p.completedEpisodes.length > 0 ||
     Object.keys(p.labSteps).length > 0 ||
-    Object.keys(p.quizzes).length > 0
+    Object.keys(p.quizzes).length > 0 ||
+    // A learner who has only watched part of a lesson has started too (Continue watching, not "Start").
+    Object.keys(p.watch).length > 0
   )
 }
 

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as auth from '@/lib/auth'
@@ -6,7 +6,7 @@ import { readIdToken } from '@/lib/labToken'
 import { challengeFor, finishSignIn, startSignIn } from '@/lib/oauth'
 import { getCognito } from '@/lib/oauthConfig'
 import { storageKeys } from '@/lib/storage'
-import { renderApp } from './helpers'
+import { renderApp, seedLearner } from './helpers'
 
 const DOMAIN = 'workboard.auth.us-east-1.amazoncognito.com'
 const CLIENT = 'client123'
@@ -164,12 +164,27 @@ describe('finishing a sign-in', () => {
     ['an expired token', (n: string) => claims(n, { exp: Math.floor(Date.now() / 1000) - 60 })],
     ['an access token', (n: string) => claims(n, { token_use: 'access' })],
     ['a foreign issuer', (n: string) => claims(n, { iss: 'https://evil.example' })],
+    // The sign-in domain is in us-east-1; a pool from another region (or a bare prefix with no pool) is not ours.
+    ['a Cognito pool in another region', (n: string) => claims(n, { iss: 'https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_pool' })],
+    ['an issuer with no pool', (n: string) => claims(n, { iss: 'https://cognito-idp.us-east-1.amazonaws.com/' })],
+    ['an email that is not verified', (n: string) => claims(n, { email_verified: false })],
+    ['an email marked "false"', (n: string) => claims(n, { email_verified: 'false' })],
     ['no email', (n: string) => claims(n, { email: undefined })],
   ])('rejects an ID token with %s', async (label, build) => {
     const { state, nonce } = await begin()
     tokenEndpoint(build(nonce))
     const result = await finishSignIn(`?code=code-${label.replace(/\W/g, '')}&state=${state}`)
     expect(result.ok).toBe(false)
+  })
+
+  it.each([
+    ['a verified email', { email_verified: true }],
+    ['no email_verified claim (a social provider)', {}],
+  ])('accepts an ID token with %s', async (label, extra) => {
+    const { state, nonce } = await begin()
+    tokenEndpoint(claims(nonce, extra))
+    const result = await finishSignIn(`?code=code-ok-${label.replace(/\W/g, '')}&state=${state}`)
+    expect(result.ok).toBe(true)
   })
 
   it('reports a cancelled sign-in and a token endpoint failure plainly', async () => {
@@ -270,6 +285,33 @@ describe('the login pages with Cognito set up', () => {
     const { router } = renderApp(`/auth/callback?code=code-page&state=${state}`)
     await waitFor(() => expect(router.state.location.pathname).toBe('/course'))
     expect(auth.readSessionAccount()).toMatchObject({ email: 'asha@example.com', name: 'Asha Raman', provider: 'cognito' })
+  })
+
+  it('lets a learner who is still signed in sign in again: the callback is not a guest-only page', async () => {
+    // The "Sign in again" buttons (lesson video, lab) are for learners who are signed in to the site but whose tab has
+    // no token. Their callback used to be bounced to /dashboard before the code was exchanged, so no token was saved.
+    seedLearner()
+    const { state, nonce } = await begin('email', '/learn/2')
+    tokenEndpoint({
+      iss: ISS,
+      aud: CLIENT,
+      token_use: 'id',
+      exp: inOneHour(),
+      nonce,
+      email: 'asha@example.com',
+      name: 'Asha Raman',
+    })
+    expect(readIdToken()).toBeNull()
+    const { router } = renderApp(`/auth/callback?code=code-again&state=${state}`)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/learn/2'))
+    expect(readIdToken()).toMatchObject({ email: 'asha@example.com' })
+    expect(auth.readSessionAccount()).toMatchObject({ email: 'asha@example.com', provider: 'cognito' })
+    // The callback must not leave the guest-only page switched off: a signed-in learner opening /login still goes
+    // to the dashboard.
+    await act(async () => {
+      await router.navigate('/login')
+    })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'))
   })
 
   it('explains a failed sign-in and links back to log in', async () => {

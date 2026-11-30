@@ -167,7 +167,8 @@ describe('parameters', () => {
     expect(d).toMatchObject({
       ModelSet: 'nova',
       LabsEnabled: 'true',
-      MaxNewSessionsPerDay: '0', // no per-learner limit; the global limit still applies
+      MaxNewSessionsPerDay: '5', // a per-learner limit, so one account cannot use up the shared daily capacity
+      DevUrl: '', // localhost is not a trusted browser origin unless someone asks for it
       GlobalMaxSessionsPerDay: '150',
       MaxMintsPerSession: '10',
       MinSecondsBetweenMints: '10',
@@ -177,7 +178,6 @@ describe('parameters', () => {
       CreateBudget: 'true',
       LambdaReservedConcurrency: '-1',
       LogRetentionDays: '90',
-      DevUrl: 'http://localhost:5173/',
       FederationMethod: 'POST',
       ConsoleDestination: 'https://ap-southeast-2.console.aws.amazon.com/bedrock/home?region=ap-southeast-2#/',
     })
@@ -203,7 +203,7 @@ describe('parameters', () => {
     UserPoolId: [['ap-southeast-2_AbC123'], ['us-east-1_AbC123', 'ap-southeast-2_', 'ap-southeast-2_a-b']],
     UserPoolClientId: [['abcdefghij0123456789abcdef'], ['ABCDEFGHIJ0123456789ABCDEF', 'short', 'abc def']],
     SiteUrl: [['https://example.com/', 'https://x.github.io/ai-workboard/'], ['http://example.com/', 'https://example.com']],
-    DevUrl: [['http://localhost:5173/'], ['https://localhost:5173/', 'http://localhost:5173', 'http://example.com/']],
+    DevUrl: [['', 'http://localhost:5173/'], ['https://localhost:5173/', 'http://localhost:5173', 'http://example.com/']],
     ExtraSiteUrl: [['', 'https://x.github.io/ai-workboard/'], ['http://x.io/', 'https://x.io']],
     AlertEmail: [['a@b.co'], ['a@b', 'a b@c.co', 'plain']],
     AuditorPrincipalArn: [
@@ -731,7 +731,7 @@ describe('Lambda function', () => {
       TABLE_NAME: 'REF:UsageTable',
       LAB_MODEL_SET: 'nova',
       LABS_ENABLED: 'true',
-      MAX_NEW_SESSIONS_PER_DAY: '0',
+      MAX_NEW_SESSIONS_PER_DAY: '5',
       GLOBAL_MAX_SESSIONS_PER_DAY: '150',
       MAX_MINTS_PER_SESSION: '10',
       MIN_SECONDS_BETWEEN_MINTS: '10',
@@ -794,14 +794,22 @@ describe('HTTP API', () => {
 
   it('allows only the site origins, never a wildcard', () => {
     const cors = resolveWith(api.CorsConfiguration)
-    expect(cors.AllowOrigins).toEqual(['https://d2bc5nqm701msc.cloudfront.net', 'http://localhost:5173'])
+    // By default only the live site: localhost is allowed only when a development address is passed on purpose.
+    expect(cors.AllowOrigins).toEqual(['https://d2bc5nqm701msc.cloudfront.net'])
+    expect(resolveWith(api.CorsConfiguration, { DevUrl: 'http://localhost:5173/' }).AllowOrigins).toEqual([
+      'https://d2bc5nqm701msc.cloudfront.net',
+      'http://localhost:5173',
+    ])
     expect(cors).toMatchObject({
       AllowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       AllowHeaders: ['authorization', 'content-type', 'idempotency-key'],
       MaxAge: 600,
       AllowCredentials: false,
     })
-    const withExtra = resolveWith(api.CorsConfiguration, { ExtraSiteUrl: 'https://vishwaanthm.github.io/ai-workboard/' })
+    const withExtra = resolveWith(api.CorsConfiguration, {
+      ExtraSiteUrl: 'https://vishwaanthm.github.io/ai-workboard/',
+      DevUrl: 'http://localhost:5173/',
+    })
     expect(withExtra.AllowOrigins).toEqual([
       'https://d2bc5nqm701msc.cloudfront.net',
       'http://localhost:5173',
