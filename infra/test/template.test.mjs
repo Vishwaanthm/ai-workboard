@@ -158,6 +158,8 @@ describe('parameters', () => {
         'CreateTrail',
         'CreateBudget',
         'StopLabsAtBudget',
+        'BudgetService',
+        'CleanupEndedLabs',
         'LimitLabFunctions',
         'ApiDomainName',
         'ApiCertificateArn',

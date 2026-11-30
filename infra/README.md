@@ -163,7 +163,8 @@ file into IAM yourself would point at the wrong account's ARNs and be refused (i
 | SNS topic `<stack>-alerts` | Email for alarms and for AccessDenied alerts. |
 | EventBridge rules | One mails AccessDenied by a LearnerLab session for the services in `AlertEventSources`. One keeps every AccessDenied in the log group `/aws/events/<stack>-lab-access-denied` (30 days) with no email. |
 | CloudWatch alarms and metric filters | Lambda errors and throttles, API 5xx and 4xx, table throttling, global cap reached, many limit hits, token size above 60. |
-| Budget `<stack>-monthly` | Whole-account monthly cost, mail at 50, 80 and 100 percent actual and 100 percent forecast. At 100 percent actual it also stops new lab sessions: a budget action attaches `ai-workboard-lab-stop-new-sessions` (a deny on assuming the learner role) to the lab-session function role. Running labs end within the hour. Detach that policy to start labs again. Turn the stop off with `StopLabsAtBudget=false`; switch the whole budget off with `CreateBudget=false`. **Shared accounts:** the budget is account-wide, so in an account that other projects also use (the live one does: other projects' budgets sit beside this one) a whole-account stop would lock labs because of someone else's spend, and a tag filter would miss on-demand Bedrock token costs. In such an account keep `CreateBudget=false` and rely on the per-learner limits and the daily session cap. |
+| Budget `<stack>-monthly` | Monthly cost, mail at 50, 80 and 100 percent actual and 100 percent forecast. At 100 percent actual it also stops new lab sessions: a budget action attaches `ai-workboard-lab-stop-new-sessions` (a deny on assuming the learner role) to the lab-session function role. Running labs end within the hour. Detach that policy to start labs again. Turn the stop off with `StopLabsAtBudget=false`; switch the whole budget off with `CreateBudget=false`. **Shared accounts:** with `BudgetService` empty the budget counts the whole account, so in an account other projects also use, their spending could stop the labs. Set `BudgetService` (for example `Amazon Bedrock`) to count only that service. The live stack does this: `CreateBudget=true`, `MonthlyBudgetUsd=50`, `BudgetService=Amazon Bedrock` (2026-11-30). No other project used Bedrock that month; if one starts, the budget will count its spend too. Third-party models billed under their own service names are not counted until that name is added. |
+| Lab cleanup `<stack>-lab-cleanup` | Every 15 minutes, deletes the Lambda functions (and their log groups) and the guardrails of any learner with no live session (no ACTIVE row in the usage table, or an expired one). It only touches functions named `bedrock-demo-<32 hex code>-*` tagged `lab=bedrock-lab`, and guardrails tagged `lab=bedrock-lab` and `learner=<32 hex code>`; IAM repeats the tag check. Switch off with `CleanupEndedLabs=false`. Tested in the live account on 2026-11-30: an ended learner's function and guardrail were deleted, a learner with a live session kept theirs. |
 | Trail and log bucket | Only with `CreateTrail=true` (default off, the Organization may already have a trail). |
 
 The stack refuses any Region other than `ap-southeast-2`. Prompts are never stored anywhere, and Bedrock model
@@ -344,6 +345,8 @@ No default means you must choose a value.
 | `CreateTrail` | `false` | Create a trail and bucket |
 | `CreateBudget` | `true` | Create the budget |
 | `StopLabsAtBudget` | `true` | At 100 percent of the budget, stop new lab sessions (needs `CreateBudget`) |
+| `BudgetService` | empty | Count only this AWS service in the budget (for example `Amazon Bedrock`); empty counts the whole account |
+| `CleanupEndedLabs` | `true` | Every 15 minutes, delete what ended labs left behind (functions, their logs, tagged guardrails) |
 | `LambdaReservedConcurrency` | `-1` | `-1` = none. A new account may have no spare concurrency. |
 | `LogRetentionDays` | 90 | Lambda and API access logs |
 
@@ -578,3 +581,7 @@ learner code is the learner's own `learner` session tag (32 hex characters, a on
 - **Existing functions** named the old way (for example `bedrock-demo-sm42`) become unusable by learners after the
   deploy. Delete them first, or let them expire with the lab account's clean-up.
 
+
+### Known limit: the role picker lists every role in the account
+
+The Lambda console's "choose an existing role" list calls `iam:ListRoles`, which IAM cannot narrow: the action takes no resource or condition limit. A learner can therefore see the names (only the names) of every role in the account. Removing `iam:ListRoles` would empty the picker and break the Lambda lab. The fix is a lab-only AWS account; until then the role names are the only thing exposed, and the learner role can read and pass only the one lab role.
