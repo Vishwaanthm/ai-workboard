@@ -100,9 +100,12 @@ describe('the Lambda function name prefix in the panel', () => {
     await runningLab()
     const hint = screen.getByTestId('function-name-hint')
     expect(hint).toHaveTextContent(`bedrock-demo-${CODE}-`)
-    await user.click(within(hint).getByRole('button', { name: 'Copy' }))
-    expect(await within(hint).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    await user.click(within(hint).getByRole('button', { name: 'Copy function name prefix' }))
+    expect(await within(hint).findByRole('button', { name: 'Copy function name prefix: copied' })).toBeInTheDocument()
     expect(await navigator.clipboard.readText()).toBe(`bedrock-demo-${CODE}-`)
+    // The bare code is there too, for the guardrail's second tag.
+    await user.click(within(hint).getByRole('button', { name: 'Copy learner code' }))
+    expect(await navigator.clipboard.readText()).toBe(CODE)
   })
 
   it('saves it with the remembered session (so a reload can show it), and drops it when the lab ends', async () => {

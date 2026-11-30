@@ -112,7 +112,7 @@ describe('simulation request builder', () => {
     const r = buildRequest(byId('guardrail-create-tagged'), data, policies)
     expect(r.ContextEntries.find((e) => e.ContextKeyName === 'aws:TagKeys')).toMatchObject({
       ContextKeyType: 'stringList',
-      ContextKeyValues: ['lab'],
+      ContextKeyValues: ['lab', 'learner'], // a guardrail is created with the lab tag AND the learner's own code
     })
     expect(() => buildRequest({ ...byId('nova-micro-invoke'), res: 'nope' }, data, policies)).toThrow(/unknown resource/)
     expect(() => buildRequest({ ...byId('nova-micro-invoke'), ctx: ['nope'] }, data, policies)).toThrow(/unknown context/)

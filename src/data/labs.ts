@@ -361,11 +361,12 @@ export const labs: Lab[] = [
         part: 'build-a-guardrail',
         title: 'Add the lab tag',
         detail:
-          'Add exactly one tag with the key and value below. The lab role can only create guardrails with this tag, and creation is denied without it or with any extra tag.',
+          'Add exactly two tags. The first is the lab tag. The second carries your own code, which is shown in the lab panel on this page (press Copy there): it makes the guardrail yours, and nobody else can open or change it. The lab role can only create guardrails with these two tags, and creation is denied without either of them or with any extra tag.',
+        caution: 'The learner tag value must be YOUR code from the lab panel, exactly. Start the lab first if you do not see it there.',
         code: {
           lang: 'text',
-          label: 'Tag for step 3',
-          code: 'Key: lab\nValue: bedrock-lab',
+          label: 'The two tags for step 3 (your code is in the lab panel)',
+          code: 'Key: lab\nValue: bedrock-lab\n\nKey: learner\nValue: <your code>',
         },
       },
       {

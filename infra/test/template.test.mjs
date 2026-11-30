@@ -439,12 +439,26 @@ describe('LearnerLab role', () => {
         expect(outside.Condition.Null).toEqual({ 'bedrock:InferenceProfileArn': 'true' })
       })
 
-      it('lets a learner create guardrails only with the lab=bedrock-lab tag', () => {
-        const create = statementBySid(policy, 'GuardrailCreateTagged')
-        expect(create.Condition.StringEquals['aws:RequestTag/lab']).toBe('bedrock-lab')
-        expect(create.Condition['ForAllValues:StringEquals']['aws:TagKeys']).toEqual(['lab'])
+      it("lets a learner create and use only guardrails tagged lab=bedrock-lab AND learner=<their own code>", () => {
+        const OWN = '${aws:PrincipalTag/learner}'
+        for (const sid of ['GuardrailCreateTagged', 'GuardrailTagOnCreate']) {
+          const create = statementBySid(policy, sid)
+          expect(create.Condition.StringEquals['aws:RequestTag/lab'], sid).toBe('bedrock-lab')
+          expect(create.Condition.StringEquals['aws:RequestTag/learner'], sid).toBe(OWN)
+          expect(create.Condition['ForAllValues:StringEquals']['aws:TagKeys'], sid).toEqual(['lab', 'learner'])
+        }
         const use = statementBySid(policy, 'GuardrailUseTagged')
         expect(use.Condition.StringEquals['aws:ResourceTag/lab']).toBe('bedrock-lab')
+        expect(use.Condition.StringEquals['aws:ResourceTag/learner']).toBe(OWN)
+      })
+
+      it("refuses to put a learner's own code on a guardrail that already carries another learner's code", () => {
+        const deny = statementBySid(policy, 'DenyRetagOtherLearnersGuardrail')
+        expect(deny).toMatchObject({ Effect: 'Deny', Action: 'bedrock:TagResource' })
+        expect(deny.Condition).toEqual({
+          Null: { 'aws:ResourceTag/learner': 'false' },
+          StringNotEquals: { 'aws:ResourceTag/learner': '${aws:PrincipalTag/learner}' },
+        })
       })
 
       it('refuses to retag a guardrail that carries another lab tag value', () => {

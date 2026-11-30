@@ -39,30 +39,37 @@ interface ActiveSession {
  * The Lambda lab only lets a learner create and use functions named bedrock-demo-<their code>-<anything>, so the
  * panel shows that prefix with a button to copy it.
  */
-function FunctionNameHint({ learnerCode }: { learnerCode: string }) {
+function CopyRow({ label, value, buttonLabel }: { label: string; value: string; buttonLabel: string }) {
   const [copied, setCopied] = useState(false)
-  const prefix = functionNamePrefix(learnerCode)
   const copy = () => {
     void navigator.clipboard
-      ?.writeText(prefix)
+      ?.writeText(value)
       .then(() => setCopied(true))
       .catch(() => setCopied(false))
   }
   return (
+    <div className="mt-3 flex flex-wrap items-center gap-3">
+      <code className="break-all rounded-control bg-muted px-2 py-1 text-[13px]" aria-label={label}>
+        {value}
+      </code>
+      <Button variant="secondary" onClick={copy} aria-label={copied ? `${buttonLabel}: copied` : buttonLabel}>
+        {copied ? 'Copied' : 'Copy'}
+      </Button>
+    </div>
+  )
+}
+
+function FunctionNameHint({ learnerCode }: { learnerCode: string }) {
+  return (
     <div className="mt-4 max-w-[62ch] rounded-panel border border-border bg-card p-4 text-sm" data-testid="function-name-hint">
-      <p className="font-semibold">Lambda lab: start every function name with this</p>
+      <p className="font-semibold">Your lab code</p>
       <p className="mt-1 text-muted-foreground">
-        The lab account is shared, so each learner can only create and open functions that start with their own code.
-        Add what you like after it, for example <code>hello</code>.
+        The lab account is shared, so everything you create is tied to your own code and nobody else can open it. Lambda
+        lab: start every function name with the prefix below, then add what you like, for example <code>hello</code>.
+        Guardrail lab: add a second tag, <code>learner</code>, with the code as its value.
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <code className="break-all rounded-control bg-muted px-2 py-1 text-[13px]" aria-label="Your function name prefix">
-          {prefix}
-        </code>
-        <Button variant="secondary" onClick={copy}>
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
-      </div>
+      <CopyRow label="Your function name prefix" value={functionNamePrefix(learnerCode)} buttonLabel="Copy function name prefix" />
+      <CopyRow label="Your learner code" value={learnerCode} buttonLabel="Copy learner code" />
     </div>
   )
 }

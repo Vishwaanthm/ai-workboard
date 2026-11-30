@@ -579,12 +579,15 @@ Resources:
                 Effect: Allow
                 Action: bedrock:CreateGuardrail
                 Resource: '*'
+                # A guardrail is created with two tags: lab=bedrock-lab and learner=<the learner's own code>. The code
+                # is the learner session tag, so a learner can only create guardrails that are theirs.
                 Condition:
                   StringEquals:
                     'aws:RequestedRegion': ap-southeast-2
                     'aws:RequestTag/lab': bedrock-lab
+                    'aws:RequestTag/learner': '${aws:PrincipalTag/learner}'
                   'ForAllValues:StringEquals':
-                    'aws:TagKeys': [lab]
+                    'aws:TagKeys': [lab, learner]
               - Sid: GuardrailTagOnCreate
                 Effect: Allow
                 Action: bedrock:TagResource
@@ -593,8 +596,9 @@ Resources:
                   StringEquals:
                     'aws:RequestedRegion': ap-southeast-2
                     'aws:RequestTag/lab': bedrock-lab
+                    'aws:RequestTag/learner': '${aws:PrincipalTag/learner}'
                   'ForAllValues:StringEquals':
-                    'aws:TagKeys': [lab]
+                    'aws:TagKeys': [lab, learner]
               - Sid: GuardrailUseTagged
                 Effect: Allow
                 Action: [bedrock:GetGuardrail, bedrock:UpdateGuardrail, bedrock:DeleteGuardrail,
@@ -604,6 +608,7 @@ Resources:
                   StringEquals:
                     'aws:RequestedRegion': ap-southeast-2
                     'aws:ResourceTag/lab': bedrock-lab
+                    'aws:ResourceTag/learner': '${aws:PrincipalTag/learner}'
               - Sid: MarketplaceViewOnly
                 Effect: Allow
                 Action: aws-marketplace:ViewSubscriptions
@@ -642,6 +647,14 @@ Resources:
                 Condition:
                   'Null': {'aws:ResourceTag/lab': 'false'}
                   StringNotEquals: {'aws:ResourceTag/lab': bedrock-lab}
+              # Nobody may put their own code on a guardrail that already carries another learner's code.
+              - Sid: DenyRetagOtherLearnersGuardrail
+                Effect: Deny
+                Action: bedrock:TagResource
+                Resource: !Sub 'arn:aws:bedrock:ap-southeast-2:${AWS::AccountId}:guardrail/*'
+                Condition:
+                  'Null': {'aws:ResourceTag/learner': 'false'}
+                  StringNotEquals: {'aws:ResourceTag/learner': '${aws:PrincipalTag/learner}'}
               - Sid: DenyInvokeNotOnList
                 Effect: Deny
                 Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]

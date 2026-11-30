@@ -560,13 +560,17 @@ Before, every learner could read, change, run or delete every other learner's `b
 logs. Now the Lambda policy only allows functions and log groups named `bedrock-demo-<learner code>-<anything>`, where the
 learner code is the learner's own `learner` session tag (32 hex characters, a one-way hash of their sign-in id).
 
-- **Proven:** all 170 simulation cases (including 20 new ones: another learner's function and logs, the old
+- **Proven:** all 182 simulation cases (including 32 new ones: another learner's function, logs and guardrail, the old
   `bedrock-demo-x` naming, create, tag, read, update, run, delete) match the intended answers against real IAM, recorded
   in `infra/test/simulation-cases.json`.
 - **What learners see:** the lab API returns `learnerCode` when a lab starts or its status is read. The lab panel shows
   the prefix `bedrock-demo-<code>-` with a Copy button, and lab step 3 of the Lambda lab tells them to use it.
-- **Not covered:** guardrails. Their names are random ids, so isolating them needs a second tag with the learner code
-  on each guardrail a learner creates. Until then a learner can still change another learner's guardrail.
+- **Guardrails too:** a guardrail must be created with two tags, `lab=bedrock-lab` and `learner=<the learner's own code>`
+  (the same code), and only its owner can read, change, run or delete it. A new deny stops anyone putting their own code
+  on a guardrail that already carries someone else's. The role policy stays under IAM's 10,240-character limit (9,285
+  used). All 182 simulation cases were re-run on real IAM on 2026-11-30 and match. A guardrail created the old way (only
+  the `lab` tag) can no longer be used by learners, and an untagged guardrail can still be claimed by whoever tags it first
+  (a policy cannot close that; the tag check in this README still applies).
 - **Not tested for real:** the live AWS console. Create a function with and without the prefix in a real lab before
   releasing (a function named without it is refused with an access-denied message, which the lab step explains).
 - **The voiced guide extension** (`ghost-cursor-aws`) is a separate project and still names functions the old way. Update
