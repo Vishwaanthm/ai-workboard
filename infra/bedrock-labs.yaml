@@ -1398,10 +1398,11 @@ Resources:
           const ddb = new DynamoDBClient({})
           const FUNCTION_NAME = /^bedrock-demo-([0-9a-f]{32})-/
           const LEARNER_KEY = /^[0-9a-f]{32}$/
-          const seen = new Map()
 
           // Live = an ACTIVE row that has not expired. A row with no readable expiry counts as live: when unsure, keep.
-          async function isLive(key) {
+          // `seen` belongs to ONE run (the handler makes it): a warm container is reused by the next scheduled run, and
+          // an answer kept from an earlier run would delete the work of a learner who has started a lab since.
+          async function isLive(key, seen) {
             if (!seen.has(key)) {
               const out = await ddb.send(
                 new GetItemCommand({
@@ -1426,6 +1427,7 @@ Resources:
           }
 
           exports.handler = async () => {
+            const seen = new Map()
             const deleted = { functions: [], guardrails: [] }
             let marker
             do {
@@ -1433,7 +1435,7 @@ Resources:
               marker = page.NextMarker
               for (const fn of page.Functions ?? []) {
                 const key = FUNCTION_NAME.exec(fn.FunctionName)?.[1]
-                if (!key || (await isLive(key))) continue
+                if (!key || (await isLive(key, seen))) continue
                 const { Tags } = await lambda.send(new ListTagsCommand({ Resource: fn.FunctionArn }))
                 if (Tags?.lab !== 'bedrock-lab') continue
                 await attempt('function', fn.FunctionName, async () => {
@@ -1454,7 +1456,7 @@ Resources:
               for (const g of page.guardrails ?? []) {
                 const { tags } = await bedrock.send(new ListTagsForResourceCommand({ resourceARN: g.arn }))
                 const t = Object.fromEntries((tags ?? []).map((x) => [x.key, x.value]))
-                if (t.lab !== 'bedrock-lab' || !LEARNER_KEY.test(t.learner ?? '') || (await isLive(t.learner))) continue
+                if (t.lab !== 'bedrock-lab' || !LEARNER_KEY.test(t.learner ?? '') || (await isLive(t.learner, seen))) continue
                 await attempt('guardrail', g.name, () => bedrock.send(new DeleteGuardrailCommand({ guardrailIdentifier: g.id })), deleted.guardrails)
               }
             } while (token)

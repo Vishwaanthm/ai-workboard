@@ -129,6 +129,45 @@ describe('cleanup behaviour', () => {
   })
 })
 
+// The scheduled runs reuse one warm container, so state kept between runs would carry a stale "live or ended" answer.
+// Each test loads the handler ONCE and runs it twice, changing the world in between.
+describe('cleanup in a warm container (state is per run)', () => {
+  it("does not delete a learner's new lab work because an earlier run saw them as ended", async () => {
+    const name = `bedrock-demo-${KEY_B}-again`
+    const functions = [{ name, tags: ok }]
+    const active = {}
+    const { handler, calls } = load({ functions, active })
+    expect((await handler()).functions).toEqual([name]) // run 1: no session, leftovers are removed
+    calls.length = 0
+    active[KEY_B] = NOW + 1800 // the learner starts a new lab and creates the function again
+    expect(await handler()).toEqual({ functions: [], guardrails: [] }) // run 2 must read the new session
+    expect(calls.some(([k]) => k.startsWith('Delete'))).toBe(false)
+  })
+
+  it("removes an ended learner's leftovers although an earlier run saw them as live", async () => {
+    const name = `bedrock-demo-${KEY_B}-old`
+    const functions = [{ name, tags: ok }]
+    const active = { [KEY_B]: NOW + 1800 }
+    const { handler } = load({ functions, active })
+    expect((await handler()).functions).toEqual([]) // run 1: live, kept
+    active[KEY_B] = NOW - 10 // the session has ended since
+    expect((await handler()).functions).toEqual([name])
+  })
+
+  it('still reads each learner only once within one run', async () => {
+    const { handler, calls } = load({
+      functions: [
+        { name: `bedrock-demo-${KEY_A}-one`, tags: ok },
+        { name: `bedrock-demo-${KEY_A}-two`, tags: ok },
+      ],
+      guardrails: [{ id: 'g1', name: 'mine', tags: { ...ok, learner: KEY_A } }],
+      active: { [KEY_A]: NOW + 1800 },
+    })
+    await handler()
+    expect(calls.filter(([k]) => k === 'GetItemCommand')).toHaveLength(1)
+  })
+})
+
 describe('cleanup wiring', () => {
   it('fits the 4096-byte inline limit', () => {
     expect(Buffer.byteLength(code)).toBeLessThan(4096)

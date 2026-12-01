@@ -74,7 +74,12 @@ node scripts/lab-enrollment.mjs list                         # who is enrolled
 node scripts/lab-enrollment.mjs remove learner@example.com   # stops new sessions; a running one ends on time
 ```
 
-Add `--dry-run` to print the AWS command instead of running it. After enrolment the learner must **sign in
+The script looks the email up in the pool first and enrols the Cognito username it finds, so it works for email
+and password, Google and Microsoft learners alike (a Google learner's username is `Google_<id>`, not their email).
+If no user has that email, nothing changes. If several do (for example a password account and a Google account),
+`enroll` stops and lists them: pick one with `--username Google_1234`, or enrol every one with `--all`. `remove`
+always removes and signs out every user that has the email. Add `--dry-run` to print the AWS commands instead of
+running them. After enrolment the learner must **sign in
 again**, because the group travels in the sign-in token. To let every signed-in learner start labs instead, set the
 stack parameter `RequiredLearnerGroup` to empty; that removes the gate for anyone who can register.
 
