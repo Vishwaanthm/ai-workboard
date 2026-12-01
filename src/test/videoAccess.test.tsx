@@ -235,6 +235,17 @@ describe('VideoAccessGate', () => {
       await waitFor(() => expect(startSignIn).toHaveBeenCalledWith('email', '/learn/3?t=42'))
     })
 
+    it('offers Sign in again when the account is not enrolled yet, so a new enrolment is picked up', async () => {
+      seedCognito()
+      saveIdToken('token-for-asha', NOW_SEC + 3600, 'asha@example.com')
+      stubFetch(() => json({ ok: false, code: 'not_enrolled' }))
+      renderGate('/learn/2')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Your account is not enrolled yet')
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+      await waitFor(() => expect(startSignIn).toHaveBeenCalledWith('email', '/learn/2'))
+      expect(screen.queryByText('the player')).toBeNull()
+    })
+
     it('returns to the router path, not the browser path, when the site is built under a base path', async () => {
       seedCognito()
       window.sessionStorage.clear()

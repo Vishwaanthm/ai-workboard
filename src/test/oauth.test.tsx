@@ -142,6 +142,29 @@ describe('finishing a sign-in', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('tells a failed sign-in which page the learner was trying to reach', async () => {
+    const { nonce } = await begin('email', '/learn/2')
+    tokenEndpoint(claims(nonce))
+    const result = await finishSignIn('?code=code-wrong-state-2&state=somebody-else-again')
+    expect(result).toMatchObject({ ok: false, next: '/learn/2' })
+  })
+
+  it('still knows the page after the sign-in ends in a tab with no pending record', async () => {
+    await begin('email', '/learn/3')
+    window.sessionStorage.clear() // the callback opened in another tab or browser
+    const result = await finishSignIn('?code=code-other-tab&state=whatever')
+    expect(result).toMatchObject({ ok: false, next: '/learn/3' })
+    expect(result.ok === false && result.message).toMatch(/same tab/)
+    window.localStorage.removeItem('awb:oauth:last-next')
+  })
+
+  it('forgets the remembered page once the sign-in succeeds', async () => {
+    const { state, nonce } = await begin('email', '/learn/4')
+    tokenEndpoint(claims(nonce))
+    expect((await finishSignIn(`?code=code-ok&state=${state}`)).ok).toBe(true)
+    expect(window.localStorage.getItem('awb:oauth:last-next')).toBeNull()
+  })
+
   it('refuses a replayed callback', async () => {
     const { state, nonce } = await begin()
     tokenEndpoint(claims(nonce))
@@ -189,7 +212,7 @@ describe('finishing a sign-in', () => {
 
   it('reports a cancelled sign-in and a token endpoint failure plainly', async () => {
     await begin()
-    expect(await finishSignIn('?error=access_denied&error_description=nope')).toEqual({
+    expect(await finishSignIn('?error=access_denied&error_description=nope')).toMatchObject({
       ok: false,
       message: 'Sign-in was cancelled.',
     })
@@ -318,5 +341,13 @@ describe('the login pages with Cognito set up', () => {
     renderApp('/auth/callback?error=access_denied')
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in was cancelled.')
     expect(screen.getByRole('link', { name: 'Back to log in' })).toHaveAttribute('href', '/login')
+  })
+
+  it('brings a learner whose sign-in failed back to the lesson they wanted', async () => {
+    window.localStorage.setItem('awb:oauth:last-next', '/learn/2')
+    renderApp('/auth/callback?error=access_denied&from=lesson')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in was cancelled.')
+    expect(screen.getByRole('link', { name: 'Back to log in' })).toHaveAttribute('href', '/login?next=%2Flearn%2F2')
+    window.localStorage.removeItem('awb:oauth:last-next')
   })
 })

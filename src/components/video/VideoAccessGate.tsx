@@ -111,6 +111,12 @@ export function VideoAccessGate({ children }: { children: ReactNode }) {
           </Button>
         )
       ) : null}
+      {state === 'not-enrolled' && cognito ? (
+        // Just added to the course? A fresh sign-in picks up the new enrolment: no need to find the log-out button first.
+        <Button variant="volt" onClick={signInAgain}>
+          Sign in again
+        </Button>
+      ) : null}
       {state === 'error' ? (
         <Button
           variant="volt"

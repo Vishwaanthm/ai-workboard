@@ -18,6 +18,11 @@ export type SignInMethod = 'Google' | 'Microsoft' | 'email'
 
 const PENDING_KEY = 'awb:oauth:pending'
 const PENDING_MAX_MS = 10 * 60 * 1000
+/**
+ * The page the learner was trying to reach, kept in localStorage (a path only, nothing private) so that a sign-in
+ * that ends in another tab, where sessionStorage is empty, can still send them back to it when they try again.
+ */
+const LAST_NEXT_KEY = 'awb:oauth:last-next'
 const TRY_AGAIN = 'Sign-in could not be completed. Please try again.'
 
 /** What the browser remembers between leaving for Cognito and coming back. Kept in sessionStorage. */
@@ -63,6 +68,11 @@ export async function startSignIn(method: SignInMethod, next: string | null): Pr
   } catch {
     throw new Error('This browser is blocking the storage that sign-in needs.')
   }
+  try {
+    localStorage.setItem(LAST_NEXT_KEY, pending.next)
+  } catch {
+    // Only a convenience for the retry link.
+  }
   const params = new URLSearchParams({
     client_id: cognito.clientId,
     response_type: 'code',
@@ -75,6 +85,23 @@ export async function startSignIn(method: SignInMethod, next: string | null): Pr
   })
   if (method !== 'email') params.set('identity_provider', method)
   window.location.assign(`https://${cognito.domain}/oauth2/authorize?${params}`)
+}
+
+function readLastNext(): string | undefined {
+  try {
+    const value = localStorage.getItem(LAST_NEXT_KEY)
+    return value ? safeNext(value, '') || undefined : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function clearLastNext(): void {
+  try {
+    localStorage.removeItem(LAST_NEXT_KEY)
+  } catch {
+    // Nothing to clear.
+  }
 }
 
 function takePending(): Pending | null {
@@ -116,20 +143,25 @@ function issuerMatches(iss: unknown, domain: string): boolean {
   return iss.startsWith(prefix) && iss.length > prefix.length
 }
 
-export type SignInResult ={ ok: true; profile: OAuthProfile; next: string } | { ok: false; message: string }
+/** On failure, `next` is the page the learner was trying to reach (when known), for the "try again" link. */
+export type SignInResult = { ok: true; profile: OAuthProfile; next: string } | { ok: false; message: string; next?: string }
 
-const fail = (message: string): SignInResult => ({ ok: false, message })
+const fail = (message: string, next?: string): SignInResult => (next ? { ok: false, message, next } : { ok: false, message })
 
 async function complete(search: string): Promise<SignInResult> {
   const cognito = getCognito()
   const params = new URLSearchParams(search)
   const pending = takePending()
-  if (!cognito) return fail('Sign-in is not set up for this site yet.')
+  const back = pending?.next ?? readLastNext()
+  if (!cognito) return fail('Sign-in is not set up for this site yet.', back)
   const error = params.get('error')
-  if (error) return fail(error === 'access_denied' ? 'Sign-in was cancelled.' : TRY_AGAIN)
+  if (error) return fail(error === 'access_denied' ? 'Sign-in was cancelled.' : TRY_AGAIN, back)
   const code = params.get('code')
   if (!pending || !code || params.get('state') !== pending.state || Date.now() - pending.at > PENDING_MAX_MS) {
-    return fail('This sign-in link is not valid any more. Please start again.')
+    return fail(
+      'This sign-in link is not valid any more. It only works in the tab and browser where you started signing in. Please start again from the same tab.',
+      back,
+    )
   }
   let idToken: unknown
   try {
@@ -144,10 +176,10 @@ async function complete(search: string): Promise<SignInResult> {
         code_verifier: pending.verifier,
       }),
     })
-    if (!response.ok) return fail(TRY_AGAIN)
+    if (!response.ok) return fail(TRY_AGAIN, back)
     idToken = ((await response.json()) as { id_token?: unknown }).id_token
   } catch {
-    return fail('Could not reach the sign-in service. Check your connection and try again.')
+    return fail('Could not reach the sign-in service. Check your connection and try again.', back)
   }
   const claims = typeof idToken === 'string' ? readClaims(idToken) : null
   const valid =
@@ -163,8 +195,9 @@ async function complete(search: string): Promise<SignInResult> {
     // (the lab and video services make their own check).
     claims.email_verified !== false &&
     claims.email_verified !== 'false'
-  if (!valid) return fail(TRY_AGAIN)
+  if (!valid) return fail(TRY_AGAIN, back)
   saveIdToken(idToken as string, claims.exp as number, claims.email as string)
+  clearLastNext()
   return {
     ok: true,
     profile: {

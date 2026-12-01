@@ -15,6 +15,8 @@ export default function AuthCallbackPage() {
   const navigate = useNavigate()
   const { search } = useLocation()
   const [message, setMessage] = useState<string>()
+  // The page the learner was trying to reach, so "Back to log in" can bring them back to it.
+  const [retryNext, setRetryNext] = useState<string>()
 
   useEffect(() => {
     let active = true
@@ -22,6 +24,7 @@ export default function AuthCallbackPage() {
       if (!active) return
       if (!result.ok) {
         setMessage(result.message)
+        setRetryNext(result.next)
         return
       }
       const signedIn = completeOAuthSignIn(result.profile)
@@ -50,7 +53,9 @@ export default function AuthCallbackPage() {
             <p role="alert">{message}</p>
           </Callout>
           <Button asChild size="lg">
-            <Link to="/login">Back to log in</Link>
+            <Link to={retryNext && retryNext !== '/dashboard' ? `/login?next=${encodeURIComponent(retryNext)}` : '/login'}>
+              Back to log in
+            </Link>
           </Button>
         </div>
       ) : (

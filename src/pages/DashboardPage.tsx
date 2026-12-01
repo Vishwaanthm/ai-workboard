@@ -70,7 +70,7 @@ export default function DashboardPage() {
             <p className="mt-2 max-w-[60ch] text-muted-foreground">
               Start with the first lesson. Your progress, lab steps and quiz scores are saved in this browser.
             </p>
-            <Button className="mt-5" asChild>
+            <Button className="mt-5 max-w-full whitespace-normal text-center" asChild>
               <Link to={`/learn/${firstModule.id}`}>
                 Start {firstModule.title}
                 <ArrowRight aria-hidden="true" strokeWidth={1.75} />
@@ -78,7 +78,7 @@ export default function DashboardPage() {
             </Button>
           </div>
         ) : (
-          <div className="mt-8 grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+          <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-[1.3fr_1fr]">
             <div className="rounded-panel border border-border bg-card p-6 shadow-lift">
               <h2 className="text-[24px]">Course progress</h2>
               <div className="mt-4 flex items-center gap-5">
@@ -99,7 +99,7 @@ export default function DashboardPage() {
               <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-volt" />
               <h2 className="text-[24px]">Next step</h2>
               <p className="mt-3 font-semibold">{stepText.title}</p>
-              <Button className="mt-4" asChild>
+              <Button className="mt-4 max-w-full whitespace-normal text-center" asChild>
                 <Link to={nextStepHref(step)}>
                   {stepText.action}
                   <ArrowRight aria-hidden="true" strokeWidth={1.75} />
@@ -160,7 +160,7 @@ export default function DashboardPage() {
         </ol>
       </section>
 
-      <div className="mt-10 grid gap-10 lg:grid-cols-2">
+      <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-2">
         <section>
           <h2 id="quiz-heading" className="text-[26px] leading-[1.1] md:text-[32px]">
             Quiz scores
