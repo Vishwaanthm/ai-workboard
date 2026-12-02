@@ -316,12 +316,29 @@ export function createStore({ ddb, tableName, sleep = defaultSleep, jitter = Mat
 
     // The learner ends their own live lab: the ACTIVE record is removed, so a new lab can start at once. The
     // usage log and the global counter stay. Safe to repeat: { ended: false } when there was nothing to end.
+    // The delete only goes through while the record still belongs to the session that was just read: an expired
+    // record can be replaced by a new lab (putActive), and that new lab must not be ended by a stale click.
     async endActive({ learnerKey }) {
       return guarded(async () => {
         const key = { pk: S(learnerPk(learnerKey)), sk: S('ACTIVE') }
         const had = await ddb.getItem({ TableName: tableName, Key: key, ConsistentRead: true })
         if (!had?.Item) return { ended: false }
-        await ddb.deleteItem({ TableName: tableName, Key: key })
+        const sessionId = had.Item.sessionId?.S
+        // A record with no session id cannot be matched, so leave it for its own expiry and ttl.
+        if (!sessionId) return { ended: false }
+        try {
+          await ddb.deleteItem({
+            TableName: tableName,
+            Key: key,
+            ConditionExpression: EXPR.deleteMine,
+            ExpressionAttributeNames: { '#sessionId': 'sessionId' },
+            ExpressionAttributeValues: { ':mine': S(sessionId) },
+          })
+        } catch (err) {
+          // Gone already, or replaced by a newer lab since the read: nothing of ours to end.
+          if (isConditionFailure(err)) return { ended: false }
+          throw err
+        }
         return { ended: true }
       })
     },

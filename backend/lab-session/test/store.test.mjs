@@ -198,6 +198,67 @@ describe('beginNewSession', () => {
   })
 })
 
+describe('endActive', () => {
+  const active = (over = {}) => ({ sessionId: 'abcdef01', startedAt: NOW - 100, expiresAt: NOW + 3000, mintCount: 1, lastMintAt: NOW - 100, ttl: 1, ...over })
+  const staleRead = (ddb, over = {}) =>
+    ddb.stubNext('getItem', {
+      Item: {
+        pk: { S: PK },
+        sk: { S: 'ACTIVE' },
+        sessionId: { S: 'abcdef01' },
+        expiresAt: { N: String(NOW - 1) },
+        ...over,
+      },
+    })
+
+  it('removes the live record and says so, then answers ended:false when repeated', async () => {
+    const { ddb, store } = setup()
+    ddb.set(PK, 'ACTIVE', active())
+    expect(await store.endActive({ learnerKey: KEY })).toEqual({ ended: true })
+    expect(ddb.get(PK, 'ACTIVE')).toBeUndefined()
+    expect(await store.endActive({ learnerKey: KEY })).toEqual({ ended: false })
+  })
+
+  it('sends the delete with the same-session condition', async () => {
+    const { ddb, store } = setup()
+    ddb.set(PK, 'ACTIVE', active())
+    await store.endActive({ learnerKey: KEY })
+    const sent = ddb.calls.find((c) => c.op === 'deleteItem').input
+    expect(sent.ConditionExpression).toBe(EXPR.deleteMine)
+    expect(sent.ExpressionAttributeValues).toEqual({ ':mine': { S: 'abcdef01' } })
+  })
+
+  it('does not delete a newer lab that replaced the expired one after the read', async () => {
+    const { ddb, store } = setup()
+    // The read saw the old, expired session; by the time of the delete a new lab owns the record.
+    ddb.set(PK, 'ACTIVE', active({ sessionId: '00000002', expiresAt: NOW + 3600 }))
+    staleRead(ddb)
+    expect(await store.endActive({ learnerKey: KEY })).toEqual({ ended: false })
+    expect(ddb.get(PK, 'ACTIVE')).toMatchObject({ sessionId: '00000002', expiresAt: NOW + 3600 })
+  })
+
+  it('answers ended:false when the record vanished between the read and the delete', async () => {
+    const { ddb, store } = setup()
+    staleRead(ddb)
+    expect(await store.endActive({ learnerKey: KEY })).toEqual({ ended: false })
+  })
+
+  it('leaves a record that has no session id, and deletes nothing', async () => {
+    const { ddb, store } = setup()
+    ddb.set(PK, 'ACTIVE', { expiresAt: NOW + 10, ttl: 1 })
+    expect(await store.endActive({ learnerKey: KEY })).toEqual({ ended: false })
+    expect(ddb.get(PK, 'ACTIVE')).toBeDefined()
+    expect(ddb.calls.some((c) => c.op === 'deleteItem')).toBe(false)
+  })
+
+  it('turns any other DynamoDB error into lab_unavailable', async () => {
+    const { ddb, store } = setup()
+    ddb.set(PK, 'ACTIVE', active())
+    ddb.failNext('deleteItem', new Error('secret detail'))
+    await expect(store.endActive({ learnerKey: KEY })).rejects.toMatchObject({ code: 'lab_unavailable' })
+  })
+})
+
 describe('undoRemint', () => {
   it('gives the mint back and restores lastMintAt, only if nobody bumped after us', async () => {
     const { ddb, store } = setup()

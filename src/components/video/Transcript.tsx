@@ -38,7 +38,8 @@ export function Transcript({ src, lang, onSeek }: { src: string; lang: Lang; onS
     return () => {
       cancelled = true
       // A load that was interrupted (the panel was closed, or React re-ran the effect) starts again next time.
-      if (statusRef.current === 'loading') statusRef.current = 'idle'
+      // So does a load that failed: closing and reopening the panel is the learner's retry.
+      if (statusRef.current === 'loading' || statusRef.current === 'error') statusRef.current = 'idle'
     }
   }, [open, src])
 

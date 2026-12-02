@@ -243,7 +243,16 @@ export function createFakeDdb() {
     async deleteItem(input) {
       record('deleteItem', input)
       interceptor('deleteItem')
-      rows.delete(keyOf(input.Key))
+      const key = keyOf(input.Key)
+      if (input.ConditionExpression) {
+        const { ok, scope } = check(input.ConditionExpression, key, {
+          names: input.ExpressionAttributeNames,
+          values: input.ExpressionAttributeValues,
+        })
+        if (!ok) throw awsError('ConditionalCheckFailedException')
+        assertAllUsed(scope)
+      }
+      rows.delete(key)
       return {}
     },
     async transactWriteItems(input) {

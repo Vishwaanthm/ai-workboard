@@ -88,6 +88,28 @@ describe('Transcript', () => {
     expect(screen.getByText('The transcript could not be loaded.')).toBeTruthy()
   })
 
+  it('tries again when the panel is closed and reopened after a failed load', async () => {
+    const fetchFn = stubFetch(() =>
+      fetchFn.mock.calls.length === 1 ? Promise.reject(new Error('network down')) : ok(VTT),
+    )
+    render(<Transcript src="/videos/e01/en.vtt" lang="en" onSeek={() => {}} />)
+    await open()
+    expect(await screen.findByText('The transcript could not be loaded.')).toBeTruthy()
+    await open() // close
+    await open() // reopen: retries
+    expect(await screen.findByText('First line of the lesson.')).toBeTruthy()
+    expect(screen.queryByText('The transcript could not be loaded.')).toBeNull()
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('stays on the error message while the panel is left open (no retry loop)', async () => {
+    const fetchFn = stubFetch(() => Promise.resolve({ ok: false, status: 500, text: () => Promise.resolve('') }))
+    render(<Transcript src="/videos/e01/en.vtt" lang="en" onSeek={() => {}} />)
+    await open()
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
   it('seeks the video when a line is clicked', async () => {
     stubFetch(() => ok(VTT))
     const onSeek = vi.fn()
